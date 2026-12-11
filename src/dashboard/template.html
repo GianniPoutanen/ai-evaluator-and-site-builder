@@ -1,0 +1,1016 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent evaluation dashboard</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --series: #257de0; --series-hover: #1b64be; --critical: #dc3c3d; --good-text: #006c10;
+    --warning: #fbb315; --serious: #f18a59; --good: #0aac23;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --series: #338ced; --series-hover: #6aabf1; --critical: #eb6263; --good-text: #53c556;
+      --warning: #fbb315; --serious: #f18a59; --good: #0aac23;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 28px 24px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
+  h2 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
+  .sub, .note { color: var(--ink-2); }
+  .note { font-size: 12.5px; margin: 0 0 12px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; margin-top: 16px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-top: 18px; }
+  .controls label { color: var(--ink-2); font-size: 13px; display: flex; gap: 8px; align-items: center; }
+  select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+  .seg button { font: inherit; font-size: 13px; padding: 5px 12px; border: 0; background: var(--surface); color: var(--ink-2); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 16px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .tile .label { color: var(--ink-2); font-size: 13px; }
+  .tile .value { font-size: 26px; font-weight: 600; margin-top: 2px; }
+  .tile .hint { color: var(--ink-2); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th:first-child, td:first-child, th.l, td.l { text-align: left; }
+  th { color: var(--ink-2); font-weight: 500; font-size: 12.5px; cursor: pointer; user-select: none; }
+  th.headline, td.headline { font-weight: 600; }
+  th[aria-sort="ascending"]::after { content: " ▲"; font-size: 9px; }
+  th[aria-sort="descending"]::after { content: " ▼"; font-size: 9px; }
+  .scroll { overflow-x: auto; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+  .grid2 .card { margin-top: 0; }
+  .charts { margin-top: 16px; }
+  svg { display: block; width: 100%; overflow: visible; }
+  svg text { fill: var(--ink-2); font-size: 12px; }
+  svg text.val { fill: var(--ink); font-variant-numeric: tabular-nums; }
+  svg .bar { fill: var(--series); }
+  svg .hit:hover + .bar, svg .hit:focus + .bar { fill: var(--series-hover); }
+  svg .hit { fill: transparent; cursor: default; outline: none; }
+  svg .gridline { stroke: var(--grid); stroke-width: 1; }
+  svg .baseline { stroke: var(--axis); stroke-width: 1; }
+  svg .dot { fill: var(--series); stroke: var(--surface); stroke-width: 2; }
+  svg .dot.fail { fill: var(--surface); stroke: var(--critical); stroke-width: 2; }
+  svg .dothit { fill: transparent; cursor: pointer; outline: none; }
+  svg .dothit:hover + .dot, svg .dothit:focus + .dot { stroke: var(--ink); }
+  .legend { display: flex; gap: 18px; color: var(--ink-2); font-size: 12.5px; margin: 0 0 8px; }
+  .legend span { display: inline-flex; gap: 6px; align-items: center; }
+  .key { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .key.ok { background: var(--series); }
+  .key.fail { border: 2px solid var(--critical); }
+  .status-pass { color: var(--good-text); }
+  .status-fail, .status-error { color: var(--critical); }
+  a { color: var(--series); }
+  #tip { position: fixed; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+         box-shadow: 0 4px 16px rgba(0,0,0,.15); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; display: none; z-index: 10; max-width: 320px; }
+  #tip strong { display: block; font-size: 14px; }
+  #tip .muted { color: var(--ink-2); }
+  .empty { color: var(--ink-2); padding: 24px 0; }
+  #levels td .c { color: var(--ink-2); font-size: 12px; }
+  h3 { font-size: 13.5px; font-weight: 600; margin: 22px 0 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
+  .chip { font: inherit; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px;
+          border: 1px solid var(--border); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+  .chip b { font-variant-numeric: tabular-nums; }
+  .gdot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+  .gdot.provider { background: var(--warning); } .gdot.broken { background: var(--serious); } .gdot.quality { background: var(--critical); }
+  .toggle { display: inline-flex; gap: 8px; align-items: center; color: var(--ink-2); font-size: 13px; margin-top: 6px; cursor: pointer; }
+  #failGrid th.grp { text-align: center; border-bottom: 0; color: var(--ink); font-weight: 600; }
+  #failGrid td.cell { text-align: center; padding: 4px; }
+  #failGrid td.cell button { font: inherit; font-variant-numeric: tabular-nums; min-width: 38px; padding: 4px 8px; border-radius: 6px;
+          border: 1px solid transparent; color: var(--ink); cursor: pointer; }
+  #failGrid td.cell button:hover, #failGrid td.cell button:focus-visible { border-color: var(--ink); outline: none; }
+  #failGrid td.zero { color: var(--grid); text-align: center; }
+  table.click tbody tr { cursor: pointer; }
+  table.click tbody tr:hover, table.click tbody tr:focus-visible { background: var(--page); outline: none; }
+  table.click tbody tr[aria-current="true"] { background: var(--page); box-shadow: inset 3px 0 0 var(--ink); }
+  td.wrap { white-space: normal; min-width: 260px; max-width: 520px; }
+  .ev { color: var(--ink-2); font-size: 12.5px; }
+  .active-filter { display: flex; gap: 10px; align-items: center; color: var(--ink-2); font-size: 13px; margin: 4px 0 8px; min-height: 26px; }
+  .active-filter button { font: inherit; font-size: 12.5px; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .detail { margin-top: 16px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .detail-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .detail-bar .grow { flex: 1; min-width: 220px; }
+  .detail-bar button { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .detail-body { padding: 14px 16px 18px; display: grid; gap: 16px; }
+  .reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .reasons li { border-left: 3px solid var(--critical); padding: 2px 0 2px 12px; }
+  .reasons li.provider { border-left-color: var(--warning); } .reasons li.broken { border-left-color: var(--serious); }
+  .reasons .k { font-weight: 600; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13px; }
+  .kv dt { color: var(--ink-2); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+  .diff { border: 1px solid var(--border); border-radius: 8px; overflow: auto; max-height: 420px; background: var(--surface); }
+  .diff div { white-space: pre; padding: 0 10px; line-height: 1.6; }
+  .diff .add { background: color-mix(in srgb, var(--good) 14%, transparent); }
+  .diff .del { background: color-mix(in srgb, var(--critical) 14%, transparent); }
+  .diff .gap { color: var(--ink-2); font-style: italic; background: var(--page); }
+  .previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  .previews figure { margin: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .previews figcaption { padding: 6px 10px; font-size: 12.5px; color: var(--ink-2); border-bottom: 1px solid var(--border); }
+  .previews iframe { display: block; width: 100%; height: 560px; border: 0; background: #fff; }
+  .task-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 6px 0 10px; }
+  .task-head label { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
+  .task-head select { flex: 1; min-width: 0; width: 100%; text-overflow: ellipsis; }
+  .task-text { white-space: pre-wrap; color: var(--ink-2); font-size: 12.5px; background: var(--page); border-radius: 8px; padding: 10px 12px; margin: 0 0 14px; }
+  .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+  .thumb { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface); cursor: pointer; text-align: left; padding: 0; font: inherit; color: inherit; }
+  .thumb:hover, .thumb:focus-visible { outline: 2px solid var(--series); outline-offset: 1px; }
+  .thumb[aria-current="true"] { outline: 2px solid var(--ink); }
+  .thumb .meta { padding: 9px 12px; border-top: 1px solid var(--border); display: grid; gap: 2px; }
+  .thumb .name { font-weight: 600; }
+  .thumb .nums { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .frame-box { position: relative; width: 100%; aspect-ratio: 16 / 11; overflow: hidden; background: #fff; }
+  .frame-box iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 880px; border: 0; transform-origin: 0 0; pointer-events: none; }
+  .viewer { margin-top: 18px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .viewer-bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .viewer-bar .grow { flex: 1; min-width: 200px; }
+  .viewer-bar button { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .viewer-bar button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+  .viewer iframe { display: block; width: 100%; height: 760px; border: 0; background: #fff; margin: 0 auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Agent evaluation</h1>
+  <div class="sub" id="subtitle"></div>
+
+  <div class="controls">
+    <label>Batch <select id="batch"></select></label>
+    <div class="seg" role="group" aria-label="Task type" id="taskSeg">
+      <button data-task="all" aria-pressed="true">All tasks</button>
+      <button data-task="generate" aria-pressed="false">New site</button>
+      <button data-task="change" aria-pressed="false">Change</button>
+    </div>
+    <label>Difficulty <select id="level">
+      <option value="all">All</option><option value="easy">Easy changes</option>
+      <option value="medium">Medium changes</option><option value="hard">Hard changes</option>
+    </select></label>
+  </div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <section class="card">
+    <h2>Agents compared</h2>
+    <p class="note">Cost per good result is the headline: total spend ÷ runs that passed every check. Tokens are not comparable across providers, since each counts them differently. Click a column to sort.</p>
+    <div class="scroll"><table id="summary"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Pass rate by difficulty</h2>
+    <p class="note">Share of runs that passed every check, and the cost per good result, for new sites and for each level of change. Shows which model is good enough for which job. Ignores the task and difficulty filters above.</p>
+    <div class="scroll"><table id="levels"></table></div>
+  </section>
+
+  <section class="card" id="failures">
+    <h2>Failures</h2>
+    <p class="note">Every failed run, sorted by what went wrong. <b>Provider problems</b> (rate limits, outages, keys) are outside the model's control. <b>Broken output</b> (empty, cut off, refused, not HTML) and <b>quality failures</b> (missing info, change not applied, made-up facts) are the model's. Click a count or a row to dig in.</p>
+    <div class="chips" id="failGroups" role="group" aria-label="Failure group"></div>
+    <label class="toggle"><input type="checkbox" id="exclProvider"> Leave runs with provider problems out of every pass rate and chart on this page</label>
+    <h3>By agent</h3>
+    <div class="scroll"><table id="failGrid"></table></div>
+    <h3>By task</h3>
+    <p class="note">A task that most agents fail may be a bad test or an unclear request rather than weak models.</p>
+    <div class="scroll"><table id="failTasks" class="click"></table></div>
+    <h3>Failed runs</h3>
+    <div class="active-filter" id="failFilter"></div>
+    <div class="scroll"><table id="failList" class="click"></table></div>
+    <div class="detail" id="failDetail" hidden></div>
+  </section>
+
+  <div class="grid2 charts" id="charts"></div>
+
+  <section class="card" id="sites">
+    <h2>Sites</h2>
+    <p class="note">Every agent's page for one task, side by side (latest run of each agent in this selection). Click one to view it full size.</p>
+    <div class="task-head"><label class="sub">Task <select id="taskPick"></select></label></div>
+    <div class="task-text" id="taskText"></div>
+    <div class="thumbs" id="thumbs"></div>
+    <div class="viewer" id="viewer" hidden>
+      <div class="viewer-bar">
+        <div class="grow"><strong id="viewerTitle"></strong> <span class="sub" id="viewerMeta"></span></div>
+        <div class="seg" role="group" aria-label="Preview width" id="widthSeg">
+          <button data-w="100%" aria-pressed="true">Desktop</button>
+          <button data-w="390px" aria-pressed="false">Phone</button>
+        </div>
+        <button id="viewerOpen">Open in new tab</button>
+        <button id="viewerClose">Close</button>
+      </div>
+      <iframe id="viewerFrame" title="Site preview" sandbox=""></iframe>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Every run: total time</h2>
+    <p class="note">One dot per run, log scale. Hover for details, click to see the page it produced. Runs that ended in an error are listed in the table below only.</p>
+    <div class="legend"><span><i class="key ok"></i>Passed checks</span><span><i class="key fail"></i>Failed a check</span></div>
+    <div id="strip"></div>
+  </section>
+
+  <section class="card">
+    <h2>All runs</h2>
+    <p class="note" id="runsNote"></p>
+    <div class="scroll"><table id="runs"></table></div>
+  </section>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<script id="data" type="application/json">/*__DATA__*/</script>
+<script id="pages" type="application/json">/*__PAGES__*/</script>
+<script id="tasks" type="application/json">/*__TASKS__*/</script>
+<script id="failures-data" type="application/json">/*__FAILURES__*/</script>
+<script>
+"use strict";
+const ALL = JSON.parse(document.getElementById("data").textContent);
+const PAGES = JSON.parse(document.getElementById("pages").textContent);
+const { tasks: TASKS, fixtures: FIXTURES } = JSON.parse(document.getElementById("tasks").textContent);
+const FAILS = JSON.parse(document.getElementById("failures-data").textContent);
+const GROUPS = [["provider", "Provider problems"], ["broken", "Broken output"], ["quality", "Quality failures"]];
+const KINDS = {
+  provider: ["Rate limited", "Blocked", "Provider error", "Setup / key"],
+  broken: ["Empty or not HTML", "Cut off", "Refused", "Unusable plan"],
+  quality: ["Missing business info", "Change not applied", "Old text left in", "Made-up facts"],
+};
+const SVGNS = "http://www.w3.org/2000/svg";
+const state = { failGroup: null, failFilter: null, failRun: null, exclProvider: false, batch: null, task: "all", level: "all", sort: { key: "costPerGood", dir: 1 }, siteTask: null, viewing: null };
+
+// ---------- helpers ----------
+const el = (tag, attrs = {}, text) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text != null) n.textContent = text;
+  return n;
+};
+const sv = (tag, attrs = {}, text) => {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text != null) n.textContent = text;
+  return n;
+};
+const median = (xs) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+const fmt = {
+  s: (ms) => (ms == null ? "–" : ms < 10000 ? (ms / 1000).toFixed(1) + " s" : Math.round(ms / 1000) + " s"),
+  int: (n) => (n == null ? "–" : Math.round(n).toLocaleString("en-US")),
+  pct: (n) => (n == null ? "–" : Math.round(n * 100) + "%"),
+  usd: (n) => (n == null ? "?" : n === 0 ? "$0" : n < 0.01 ? "$" + n.toFixed(4) : "$" + n.toFixed(3)),
+};
+const taskName = { generate: "new site", change: "change" };
+
+// Fixed agent order (first appearance in the log), so colour-free charts line up row for row.
+const AGENT_ORDER = [...new Set(ALL.map((r) => r.agentId))];
+
+const levelOf = (r) => (TASKS[r.taskId] && TASKS[r.taskId].level) || r.level || null;
+const inBatch = (r) => state.batch === "__all" || r.batchId === state.batch;
+const isProviderFail = (r) => FAILS[r.runId] && FAILS[r.runId].group === "provider";
+/** Batch, task and difficulty filters only: the failure section always shows provider problems. */
+function baseFiltered() {
+  return ALL.filter((r) => inBatch(r) && (state.task === "all" || r.taskType === state.task) && (state.level === "all" || levelOf(r) === state.level));
+}
+function filtered() {
+  const rs = baseFiltered();
+  return state.exclProvider ? rs.filter((r) => !isProviderFail(r)) : rs;
+}
+/** What a run failed on, in words: failed checks plus the invented facts. */
+function failText(r) {
+  const f = FAILS[r.runId];
+  if (f) return f.kinds.join(", ") + (f.reasons[0] && f.reasons[0].expected ? ` (${f.reasons[0].expected})` : "");
+  if (!r.ok) return "error: " + (r.error || "");
+  const failed = Object.entries(r.checks || {}).filter(([k, v]) => !v && k !== "noMadeUpContent").map(([k]) => k);
+  if (r.madeUp && r.madeUp.length) failed.push("made up " + r.madeUp.join("; "));
+  return failed.join(", ");
+}
+
+function summarize(runs) {
+  const by = new Map();
+  for (const r of runs) by.set(r.agentId, [...(by.get(r.agentId) || []), r]);
+  return AGENT_ORDER.filter((a) => by.has(a)).map((agent) => {
+    const rs = by.get(agent), ok = rs.filter((r) => r.ok), good = ok.filter((r) => r.checksPass);
+    const costKnown = rs.every((r) => r.costUsd != null);
+    const totalCost = costKnown ? rs.reduce((a, r) => a + r.costUsd, 0) : null;
+    const diffs = ok.filter((r) => r.diffFraction != null).map((r) => r.diffFraction);
+    return {
+      agent, model: (ok[0] || rs[0]).model, runs: rs.length,
+      okRate: ok.length / rs.length, passRate: good.length / rs.length,
+      ttft: median(ok.filter((r) => r.ttftMs != null).map((r) => r.ttftMs)),
+      time: median(ok.map((r) => r.totalMs)),
+      inTok: mean(ok.map((r) => r.inputTokens)), outTok: mean(ok.map((r) => r.outputTokens)),
+      totalCost, costPerGood: good.length && totalCost != null ? totalCost / good.length : null,
+      diff: median(diffs), retries: rs.reduce((a, r) => a + r.retries, 0),
+      madeUpRate: ok.length ? ok.filter((r) => r.madeUp && r.madeUp.length).length / ok.length : null,
+      escalated: rs.some((r) => r.escalated != null) ? rs.filter((r) => r.escalated).length / rs.filter((r) => r.escalated != null).length : null,
+    };
+  });
+}
+
+// ---------- tooltip ----------
+const tip = document.getElementById("tip");
+function showTip(evt, lines) {
+  tip.replaceChildren(...lines.map(([cls, text]) => el(cls === "strong" ? "strong" : "div", cls && cls !== "strong" ? { class: cls } : {}, text)));
+  tip.style.display = "block";
+  const r = evt.clientX != null && evt.clientX !== 0 ? { x: evt.clientX, y: evt.clientY } : (() => { const b = evt.target.getBoundingClientRect(); return { x: b.right, y: b.top }; })();
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(window.innerWidth - w - 8, r.x + 14) + "px";
+  tip.style.top = Math.max(8, Math.min(window.innerHeight - h - 8, r.y - h - 10)) + "px";
+}
+const hideTip = () => (tip.style.display = "none");
+
+// ---------- controls ----------
+function initControls() {
+  const batches = [...new Set(ALL.map((r) => r.batchId))].sort();
+  const sel = document.getElementById("batch");
+  const counts = (b) => ALL.filter((r) => r.batchId === b).length;
+  for (const b of batches.slice().reverse()) {
+    const agents = [...new Set(ALL.filter((r) => r.batchId === b).map((r) => r.agentId))];
+    sel.append(el("option", { value: b }, `${b.slice(0, 10)} ${b.slice(11, 16).replace("-", ":")} · ${counts(b)} runs · ${agents.join(", ")}`));
+  }
+  sel.append(el("option", { value: "__all" }, `All batches · ${ALL.length} runs`));
+  // Default: the batch with the most runs among the latest few, so a tiny test batch doesn't hide the full run.
+  const latest = batches.at(-1);
+  const biggestRecent = batches.slice(-5).reduce((a, b) => (counts(b) > counts(a) ? b : a), latest);
+  state.batch = biggestRecent;
+  sel.value = state.batch;
+  sel.addEventListener("change", () => { state.batch = sel.value; render(); });
+  for (const b of document.querySelectorAll("#taskSeg button")) {
+    b.addEventListener("click", () => {
+      state.task = b.dataset.task;
+      for (const o of document.querySelectorAll("#taskSeg button")) o.setAttribute("aria-pressed", String(o === b));
+      render();
+    });
+  }
+}
+
+// ---------- tiles ----------
+function renderTiles(runs, rows) {
+  const tiles = document.getElementById("tiles");
+  const good = runs.filter((r) => r.ok && r.checksPass).length;
+  const costKnown = runs.every((r) => r.costUsd != null);
+  const spend = costKnown ? runs.reduce((a, r) => a + r.costUsd, 0) : null;
+  const passers = rows.filter((r) => r.passRate > 0 && r.costPerGood != null);
+  // Ties (e.g. several free agents at $0) go to the higher pass rate, then the faster agent.
+  const better = (b, a) => b.costPerGood !== a.costPerGood ? b.costPerGood < a.costPerGood : b.passRate !== a.passRate ? b.passRate > a.passRate : b.time < a.time;
+  const cheapest = passers.length ? passers.reduce((a, b) => (better(b, a) ? b : a)) : null;
+  const fastest = rows.filter((r) => r.time != null).reduce((a, b) => (!a || b.time < a.time ? b : a), null);
+  const data = [
+    ["Runs", fmt.int(runs.length), `${rows.length} agent${rows.length === 1 ? "" : "s"}`],
+    ["Passed every check", fmt.pct(runs.length ? good / runs.length : null), `${good} of ${runs.length}`],
+    ["Total spend", fmt.usd(spend), "free tiers count as $0"],
+    ["Pages with made-up facts", fmt.int(runs.filter((r) => r.madeUp && r.madeUp.length).length), "invented reviews, contacts, prices, claims"],
+    ["Fastest (median time)", fastest ? fastest.agent : "–", fastest ? fmt.s(fastest.time) + " per task" : ""],
+    ["Cheapest good result", cheapest ? cheapest.agent : "–", cheapest ? `${fmt.usd(cheapest.costPerGood)} · ${fmt.pct(cheapest.passRate)} passed` : ""],
+  ];
+  tiles.replaceChildren(...data.map(([l, v, h]) => {
+    const t = el("div", { class: "tile" });
+    t.append(el("div", { class: "label" }, l), el("div", { class: "value" }, v), el("div", { class: "hint" }, h));
+    return t;
+  }));
+}
+
+// ---------- difficulty table ----------
+function renderLevels() {
+  const t = document.getElementById("levels");
+  const runs = ALL.filter((r) => inBatch(r) && !(state.exclProvider && isProviderFail(r)));
+  const kinds = [["generate", null, "New site"], ["change", "easy", "Easy change"], ["change", "medium", "Medium change"], ["change", "hard", "Hard change"]];
+  const agents = AGENT_ORDER.filter((a) => runs.some((r) => r.agentId === a));
+  const head = el("tr");
+  head.append(el("th", { class: "l", scope: "col" }, "Agent"));
+  for (const [, , label] of kinds) head.append(el("th", { scope: "col" }, label));
+  const rows = agents.map((a) => {
+    const tr = el("tr");
+    tr.append(el("td", { class: "l" }, a));
+    for (const [type, level] of kinds) {
+      const rs = runs.filter((r) => r.agentId === a && r.taskType === type && (level === null || levelOf(r) === level));
+      const td = el("td");
+      if (!rs.length) td.textContent = "–";
+      else {
+        const good = rs.filter((r) => r.ok && r.checksPass).length;
+        const costKnown = rs.every((r) => r.costUsd != null);
+        const cost = costKnown ? rs.reduce((x, r) => x + r.costUsd, 0) : null;
+        td.append(el("div", {}, `${fmt.pct(good / rs.length)} of ${rs.length}`), el("div", { class: "c" }, good ? fmt.usd(cost == null ? null : cost / good) + " / good" : "no good result"));
+      }
+      tr.append(td);
+    }
+    return tr;
+  });
+  t.replaceChildren(el("thead"), el("tbody"));
+  t.tHead.append(head);
+  t.tBodies[0].append(...rows);
+}
+
+// ---------- summary table ----------
+const COLS = [
+  { key: "agent", label: "Agent", f: (v) => v, l: true },
+  { key: "model", label: "Model", f: (v) => v, l: true },
+  { key: "runs", label: "Runs", f: fmt.int },
+  { key: "passRate", label: "Passed checks", f: fmt.pct },
+  { key: "okRate", label: "No error", f: fmt.pct },
+  { key: "ttft", label: "First token (p50)", f: fmt.s },
+  { key: "time", label: "Total time (p50)", f: fmt.s },
+  { key: "inTok", label: "Tokens in (avg)", f: fmt.int },
+  { key: "outTok", label: "Tokens out (avg)", f: fmt.int },
+  { key: "totalCost", label: "Spend", f: fmt.usd },
+  { key: "costPerGood", label: "Cost / good result", f: fmt.usd, headline: true },
+  { key: "diff", label: "Page changed (p50)", f: fmt.pct },
+  { key: "madeUpRate", label: "Made-up facts", f: fmt.pct },
+  { key: "escalated", label: "Escalated", f: fmt.pct },
+  { key: "retries", label: "Retries", f: fmt.int },
+];
+function renderSummary(rows) {
+  const t = document.getElementById("summary");
+  const { key, dir } = state.sort;
+  const sorted = [...rows].sort((a, b) => {
+    const x = a[key], y = b[key];
+    if (x == null && y == null) return 0;
+    if (x == null) return 1;
+    if (y == null) return -1;
+    return (typeof x === "string" ? x.localeCompare(y) : x - y) * dir;
+  });
+  const head = el("tr");
+  for (const c of COLS) {
+    const th = el("th", { class: (c.l ? "l " : "") + (c.headline ? "headline" : ""), tabindex: "0", scope: "col" }, c.label);
+    if (c.key === key) th.setAttribute("aria-sort", dir === 1 ? "ascending" : "descending");
+    const go = () => { state.sort = { key: c.key, dir: c.key === key ? -dir : 1 }; renderSummary(rows); };
+    th.addEventListener("click", go);
+    th.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+    head.append(th);
+  }
+  const body = sorted.map((r) => {
+    const tr = el("tr");
+    for (const c of COLS) tr.append(el("td", { class: (c.l ? "l " : "") + (c.headline ? "headline" : "") }, c.f(r[c.key])));
+    return tr;
+  });
+  if (!rows.length) { t.replaceChildren(el("tr", {}, "")); t.rows[0].append(el("td", { class: "empty" }, "No runs for this selection.")); return; }
+  t.replaceChildren(el("thead"), el("tbody"));
+  t.tHead.append(head);
+  t.tBodies[0].append(...body);
+}
+
+// ---------- horizontal bar chart (one series, agents as rows) ----------
+function niceMax(v) {
+  if (!(v > 0)) return 1;
+  const p = 10 ** Math.floor(Math.log10(v)), m = v / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+}
+function barChart({ title, note, rows, value, format, tickFormat, max }) {
+  const card = el("section", { class: "card" });
+  card.append(el("h2", {}, title), el("p", { class: "note" }, note));
+  const data = rows.map((r) => ({ agent: r.agent, v: value(r), row: r }));
+  const present = data.filter((d) => d.v != null);
+  if (!present.length) { card.append(el("div", { class: "empty" }, "No data for this selection.")); return card; }
+  const host = el("div");
+  card.append(host);
+  card.draw = (W) => host.replaceChildren(drawBars({ title, data, present, format, tickFormat, max, W }));
+  return card;
+}
+function drawBars({ title, data, present, format, tickFormat, max, W }) {
+  const labelW = 132, valueW = 70, rowH = 30, barH = 16, top = 4, axisH = 22;
+  const plotW = Math.max(80, W - labelW - valueW), H = top + data.length * rowH + axisH;
+  const vmax = max ?? niceMax(Math.max(...present.map((d) => d.v)));
+  const x = (v) => labelW + (v / vmax) * plotW;
+  const svg = sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": title });
+  const ticks = (plotW < 260 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]).map((f) => f * vmax);
+  for (const t of ticks) {
+    svg.append(sv("line", { class: t === 0 ? "baseline" : "gridline", x1: x(t), x2: x(t), y1: top, y2: top + data.length * rowH }));
+    svg.append(sv("text", { x: x(t), y: H - 6, "text-anchor": "middle" }, tickFormat(t)));
+  }
+  data.forEach((d, i) => {
+    const cy = top + i * rowH + rowH / 2;
+    svg.append(sv("text", { x: labelW - 10, y: cy + 4, "text-anchor": "end" }, d.agent));
+    if (d.v == null) { svg.append(sv("text", { x: labelW + 6, y: cy + 4 }, "no data")); return; }
+    const w = Math.max(0, x(d.v) - labelW);
+    const r = Math.min(4, w / 2);
+    // Rounded data end, square at the baseline.
+    const y0 = cy - barH / 2, x0 = labelW, x1 = labelW + w;
+    const path = w <= 0 ? "" : `M${x0},${y0} H${x1 - r} A${r},${r} 0 0 1 ${x1},${y0 + r} V${y0 + barH - r} A${r},${r} 0 0 1 ${x1 - r},${y0 + barH} H${x0} Z`;
+    const hit = sv("rect", { class: "hit", x: 0, y: cy - rowH / 2, width: W, height: rowH, tabindex: "0" });
+    const lines = () => [["strong", format(d.v)], ["", d.agent], ["muted", `${d.row.runs} runs · model ${d.row.model}`]];
+    hit.addEventListener("pointermove", (e) => showTip(e, lines()));
+    hit.addEventListener("focus", (e) => showTip(e, lines()));
+    hit.addEventListener("pointerleave", hideTip);
+    hit.addEventListener("blur", hideTip);
+    svg.append(hit, sv("path", { class: "bar", d: path }));
+    svg.append(sv("text", { class: "val", x: x1 + 6, y: cy + 4 }, format(d.v)));
+  });
+  return svg;
+}
+
+function usdTick(v) {
+  if (v === 0) return "$0";
+  const decimals = Math.max(2, Math.min(6, 1 - Math.floor(Math.log10(v)) + 1));
+  return "$" + Number(v.toFixed(decimals)).toString();
+}
+function chartWidth(node) {
+  const cs = getComputedStyle(node);
+  return Math.floor(node.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+}
+function drawAll() {
+  for (const card of document.querySelectorAll("#charts .card")) if (card.draw) card.draw(chartWidth(card));
+  const strip = document.getElementById("strip");
+  if (strip.draw) strip.draw(strip.clientWidth);
+  scaleThumbs();
+}
+function renderCharts(rows) {
+  const charts = document.getElementById("charts");
+  const s1 = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + " s";
+  const list = [
+    barChart({ title: "Passed every check", note: "Share of runs whose page passed all automatic checks (errors count as fails).", rows, value: (r) => r.passRate, format: fmt.pct, tickFormat: fmt.pct, max: 1 }),
+    barChart({ title: "Cost per good result", note: "Total spend ÷ runs that passed. Free tiers show $0; '?' prices are left out.", rows, value: (r) => r.costPerGood, format: fmt.usd, tickFormat: usdTick }),
+    barChart({ title: "Total time per task (median)", note: "Wall-clock time, including any waits for rate limits.", rows, value: (r) => (r.time == null ? null : r.time / 1000), format: s1, tickFormat: (v) => Math.round(v * 10) / 10 + " s" }),
+    barChart({ title: "Time to first token (median)", note: "How long before text starts arriving. Thinking models spend part of this thinking.", rows, value: (r) => (r.ttft == null ? null : r.ttft / 1000), format: s1, tickFormat: (v) => Math.round(v * 10) / 10 + " s" }),
+    barChart({ title: "Output tokens per task (average)", note: "Includes hidden thinking tokens. Compare within a provider, not across.", rows, value: (r) => r.outTok, format: fmt.int, tickFormat: (v) => (v >= 10000 ? Math.round(v / 1000) + "K" : fmt.int(v)) }),
+  ];
+  if (state.task !== "generate") {
+    list.push(barChart({ title: "Page changed on change tasks (median)", note: "Share of lines that differ from the original page. Lower means a more surgical edit.", rows, value: (r) => r.diff, format: fmt.pct, tickFormat: fmt.pct }));
+  }
+  charts.replaceChildren(...list);
+}
+
+// ---------- dot strip: every run ----------
+function renderStrip(runs, rows) {
+  const host = document.getElementById("strip");
+  const okRuns = runs.filter((r) => r.ok);
+  host.draw = null;
+  if (!okRuns.length) { host.replaceChildren(el("div", { class: "empty" }, "No completed runs for this selection.")); return; }
+  host.draw = (W) => host.replaceChildren(drawStrip(okRuns, rows, W));
+}
+function drawStrip(okRuns, rows, W) {
+  const agents = rows.map((r) => r.agent);
+  const labelW = 132, rowH = 34, top = 6, axisH = 24, plotW = W - labelW - 20, H = top + agents.length * rowH + axisH;
+  const ms = okRuns.map((r) => r.totalMs);
+  const lo = 10 ** Math.floor(Math.log10(Math.max(50, Math.min(...ms)))), hi = 10 ** Math.ceil(Math.log10(Math.max(...ms)));
+  const x = (v) => labelW + ((Math.log10(Math.max(v, lo)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) * plotW;
+  const svg = sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Total time of every run, by agent" });
+  for (let t = lo; t <= hi; t *= 10) {
+    for (const m of plotW < 500 ? [1] : [1, 2, 5]) {
+      const v = t * m;
+      if (v > hi) break;
+      svg.append(sv("line", { class: "gridline", x1: x(v), x2: x(v), y1: top, y2: top + agents.length * rowH }));
+      svg.append(sv("text", { x: x(v), y: H - 6, "text-anchor": "middle" }, v < 1000 ? v + " ms" : v / 1000 + " s"));
+    }
+  }
+  agents.forEach((a, i) => {
+    const cy = top + i * rowH + rowH / 2;
+    if (i > 0) svg.append(sv("line", { class: "gridline", x1: labelW, x2: W - 20, y1: cy - rowH / 2, y2: cy - rowH / 2 }));
+    svg.append(sv("text", { x: labelW - 10, y: cy + 4, "text-anchor": "end" }, a));
+    const mine = okRuns.filter((r) => r.agentId === a);
+    mine.forEach((r, j) => {
+      const jitter = ((j * 7919) % 11) - 5; // deterministic spread so overlapping dots stay visible
+      const cx = x(r.totalMs), y = cy + jitter;
+      const hit = sv("circle", { class: "dothit", cx, cy: y, r: 9, tabindex: "0" });
+      const lines = () => [
+        ["strong", fmt.s(r.totalMs)],
+        ["", `${r.agentId} · ${taskName[r.taskType]} · ${r.taskId}`],
+        ["muted", `first token ${fmt.s(r.ttftMs)} · ${fmt.int(r.inputTokens)} in / ${fmt.int(r.outputTokens)} out · ${fmt.usd(r.costUsd)}`],
+        ["muted", r.checksPass ? "passed every check" : "failed: " + failText(r)],
+        ...(r.escalated ? [["muted", "escalated to the strong model"]] : []),
+      ];
+      hit.addEventListener("pointermove", (e) => showTip(e, lines()));
+      hit.addEventListener("focus", (e) => showTip(e, lines()));
+      hit.addEventListener("pointerleave", hideTip);
+      hit.addEventListener("blur", hideTip);
+      const open = () => showRun(r);
+      hit.addEventListener("click", open);
+      hit.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+      svg.append(hit, sv("circle", { class: "dot" + (r.checksPass ? "" : " fail"), cx, cy: y, r: 4.5 }));
+    });
+  });
+  return svg;
+}
+
+// ---------- sites ----------
+function pageHtml(item) {
+  return item.fixture ? FIXTURES[item.fixture] : PAGES[item.run.runId];
+}
+const latestBy = (runs) => {
+  const m = new Map();
+  for (const r of runs) if (!m.has(r.agentId) || m.get(r.agentId).ts < r.ts) m.set(r.agentId, r);
+  return AGENT_ORDER.filter((a) => m.has(a)).map((a) => m.get(a));
+};
+function itemLabel(item) {
+  if (item.fixture) return ["Original page", "before the change"];
+  const r = item.run;
+  const status = (!r.ok ? "✕ error" : r.checksPass ? "✓ passed checks" : "✕ failed: " + failText(r)) + (r.escalated ? " · escalated" : "");
+  return [r.agentId, `${status} · ${fmt.s(r.totalMs)} · ${fmt.usd(r.costUsd)}${r.diffFraction != null ? " · " + fmt.pct(r.diffFraction) + " changed" : ""}`];
+}
+
+function renderSites(runs) {
+  const pick = document.getElementById("taskPick");
+  const ids = [...new Set(runs.filter((r) => r.ok).map((r) => r.taskId))].sort();
+  if (!ids.length) {
+    pick.replaceChildren();
+    document.getElementById("taskText").textContent = "No completed runs for this selection.";
+    document.getElementById("thumbs").replaceChildren();
+    closeViewer();
+    return;
+  }
+  if (!ids.includes(state.siteTask)) state.siteTask = ids[0];
+  pick.replaceChildren(...ids.map((id) => el("option", { value: id }, `${id} · ${TASKS[id] ? TASKS[id].title : ""}`)));
+  pick.value = state.siteTask;
+  pick.onchange = () => { state.siteTask = pick.value; closeViewer(); renderSites(filtered()); };
+
+  const task = TASKS[state.siteTask];
+  document.getElementById("taskText").textContent = task ? (task.type === "change" ? "Change request: " + task.text : task.text) : "";
+  const items = [];
+  if (task && task.type === "change" && FIXTURES[task.base]) items.push({ fixture: task.base });
+  for (const r of latestBy(runs.filter((r) => r.taskId === state.siteTask && r.ok))) items.push({ run: r });
+
+  document.getElementById("thumbs").replaceChildren(...items.map((item) => {
+    const [name, nums] = itemLabel(item);
+    const btn = el("button", { class: "thumb", type: "button", "aria-label": `View ${name} full size` });
+    const box = el("div", { class: "frame-box" });
+    const html = pageHtml(item);
+    if (html) {
+      const f = el("iframe", { sandbox: "", loading: "lazy", tabindex: "-1", "aria-hidden": "true", title: name });
+      f.srcdoc = html;
+      box.append(f);
+    } else box.append(el("div", { class: "empty" }, "page not found"));
+    const meta = el("div", { class: "meta" });
+    meta.append(el("span", { class: "name" }, name), el("span", { class: "nums" }, nums));
+    btn.append(box, meta);
+    btn.addEventListener("click", () => openViewer(item));
+    btn.dataset.key = item.fixture ? "fixture" : item.run.runId;
+    return btn;
+  }));
+  scaleThumbs();
+  if (state.viewing) {
+    const still = items.find((i) => (i.fixture ? "fixture" : i.run.runId) === state.viewing);
+    if (still) markCurrent(state.viewing); else closeViewer();
+  }
+}
+function scaleThumbs() {
+  for (const box of document.querySelectorAll("#thumbs .frame-box")) {
+    const f = box.querySelector("iframe");
+    if (f) f.style.transform = `scale(${box.clientWidth / 1280})`;
+  }
+}
+function markCurrent(key) {
+  for (const t of document.querySelectorAll("#thumbs .thumb")) t.setAttribute("aria-current", String(t.dataset.key === key));
+}
+let viewerHtml = "";
+function openViewer(item) {
+  const [name, nums] = itemLabel(item);
+  viewerHtml = pageHtml(item) || "<p>Page not found.</p>";
+  document.getElementById("viewerTitle").textContent = name;
+  const task = TASKS[state.siteTask];
+  document.getElementById("viewerMeta").textContent = `${state.siteTask}${task ? " · " + task.title : ""} · ${nums}`;
+  document.getElementById("viewerFrame").srcdoc = viewerHtml;
+  const v = document.getElementById("viewer");
+  v.hidden = false;
+  state.viewing = item.fixture ? "fixture" : item.run.runId;
+  markCurrent(state.viewing);
+  v.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function closeViewer() {
+  document.getElementById("viewer").hidden = true;
+  state.viewing = null;
+  markCurrent(null);
+}
+function showRun(r) {
+  state.siteTask = r.taskId;
+  renderSites(filtered());
+  openViewer({ run: r });
+}
+function initViewer() {
+  document.getElementById("viewerClose").addEventListener("click", closeViewer);
+  document.getElementById("viewerOpen").addEventListener("click", () => {
+    const url = URL.createObjectURL(new Blob([viewerHtml], { type: "text/html" }));
+    window.open(url, "_blank", "noopener");
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  });
+  for (const b of document.querySelectorAll("#widthSeg button")) {
+    b.addEventListener("click", () => {
+      document.getElementById("viewerFrame").style.width = b.dataset.w;
+      for (const o of document.querySelectorAll("#widthSeg button")) o.setAttribute("aria-pressed", String(o === b));
+    });
+  }
+}
+
+// ---------- failures ----------
+const failedRuns = () => baseFiltered().filter((r) => FAILS[r.runId]);
+function matchesFailFilter(r) {
+  const f = FAILS[r.runId], ff = state.failFilter;
+  if (!f) return false;
+  if (state.failGroup && f.group !== state.failGroup) return false;
+  if (!ff) return true;
+  if (ff.agent && r.agentId !== ff.agent) return false;
+  if (ff.kind && !f.kinds.includes(ff.kind)) return false;
+  if (ff.taskId && r.taskId !== ff.taskId) return false;
+  return true;
+}
+function renderFailures() {
+  const all = baseFiltered();
+  const failed = failedRuns();
+  // Group chips
+  const chips = [[null, "All failures", failed.length]].concat(GROUPS.map(([g, label]) => [g, label, failed.filter((r) => FAILS[r.runId].group === g).length]));
+  document.getElementById("failGroups").replaceChildren(...chips.map(([g, label, n]) => {
+    const b = el("button", { class: "chip", type: "button", "aria-pressed": String(state.failGroup === g) });
+    if (g) b.append(el("i", { class: "gdot " + g, "aria-hidden": "true" }));
+    b.append(el("span", {}, label), el("b", {}, String(n)));
+    b.addEventListener("click", () => { state.failGroup = g; state.failRun = null; renderFailures(); });
+    return b;
+  }));
+
+  // Grid: agents × kinds (only kinds that occur, grouped)
+  const grid = document.getElementById("failGrid");
+  const groups = GROUPS.filter(([g]) => !state.failGroup || g === state.failGroup)
+    .map(([g, label]) => [g, label, KINDS[g].filter((k) => failed.some((r) => FAILS[r.runId].kinds.includes(k)))])
+    .filter(([, , ks]) => ks.length);
+  const agents = AGENT_ORDER.filter((a) => all.some((r) => r.agentId === a));
+  if (!failed.length || !groups.length) {
+    grid.replaceChildren(el("tbody"));
+    grid.tBodies[0].append(el("tr"));
+    grid.rows[0].append(el("td", { class: "empty" }, failed.length ? "No failures in this group." : "No failures for this selection."));
+  } else {
+    const h1 = el("tr"), h2 = el("tr");
+    h1.append(el("th", { class: "l" }, ""), el("th", {}, ""), el("th", {}, ""));
+    h2.append(el("th", { class: "l", scope: "col" }, "Agent"), el("th", { scope: "col" }, "Runs"), el("th", { scope: "col" }, "Failed"));
+    for (const [g, label, ks] of groups) {
+      const th = el("th", { class: "grp", colspan: String(ks.length), scope: "colgroup" });
+      th.append(el("i", { class: "gdot " + g, "aria-hidden": "true" }), document.createTextNode(" " + label));
+      h1.append(th);
+      for (const k of ks) h2.append(el("th", { scope: "col" }, k));
+    }
+    const maxCell = Math.max(1, ...agents.flatMap((a) => groups.flatMap(([, , ks]) => ks.map((k) => failed.filter((r) => r.agentId === a && FAILS[r.runId].kinds.includes(k)).length))));
+    const rows = agents.map((a) => {
+      const mine = all.filter((r) => r.agentId === a);
+      const mineFailed = mine.filter((r) => FAILS[r.runId] && (!state.failGroup || FAILS[r.runId].group === state.failGroup));
+      const tr = el("tr");
+      tr.append(el("td", { class: "l" }, a), el("td", {}, String(mine.length)), el("td", {}, `${mineFailed.length} (${fmt.pct(mine.length ? mineFailed.length / mine.length : null)})`));
+      for (const [, , ks] of groups) for (const k of ks) {
+        const n = mine.filter((r) => FAILS[r.runId] && FAILS[r.runId].kinds.includes(k)).length;
+        if (!n) { tr.append(el("td", { class: "zero" }, "·")); continue; }
+        const td = el("td", { class: "cell" });
+        const b = el("button", { type: "button", title: `${a}: ${n} × ${k}`, "aria-label": `${n} runs of ${a} with ${k}` }, String(n));
+        b.style.background = `color-mix(in srgb, var(--series) ${Math.round(8 + 30 * (n / maxCell))}%, transparent)`;
+        b.addEventListener("click", () => { state.failFilter = { agent: a, kind: k }; state.failRun = null; renderFailures(); document.getElementById("failList").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
+        td.append(b);
+        tr.append(td);
+      }
+      return tr;
+    });
+    grid.replaceChildren(el("thead"), el("tbody"));
+    grid.tHead.append(h1, h2);
+    grid.tBodies[0].append(...rows);
+  }
+
+  // By task
+  const tt = document.getElementById("failTasks");
+  const scoped = failed.filter((r) => !state.failGroup || FAILS[r.runId].group === state.failGroup);
+  const taskIds = [...new Set(scoped.map((r) => r.taskId))];
+  const taskRows = taskIds.map((id) => {
+    const tried = new Set(all.filter((r) => r.taskId === id).map((r) => r.agentId));
+    const fr = scoped.filter((r) => r.taskId === id);
+    const by = new Set(fr.map((r) => r.agentId));
+    const kindCount = {};
+    for (const r of fr) for (const k of FAILS[r.runId].kinds) kindCount[k] = (kindCount[k] || 0) + 1;
+    const top = Object.entries(kindCount).sort((a, b) => b[1] - a[1])[0][0];
+    return { id, tried: tried.size, by, share: by.size / tried.size, runs: fr.length, top };
+  }).sort((a, b) => b.share - a.share || b.runs - a.runs).slice(0, 15);
+  const th = el("tr");
+  for (const [h, l] of [["Task", 1], ["Difficulty", 1], ["Agents that failed", 0], ["Failed runs", 0], ["Most common", 1], ["Which agents", 1]]) th.append(el("th", { class: l ? "l" : "", scope: "col" }, h));
+  tt.replaceChildren(el("thead"), el("tbody"));
+  tt.tHead.append(th);
+  tt.tBodies[0].append(...taskRows.map((t) => {
+    const tr = el("tr", { tabindex: "0" });
+    const task = TASKS[t.id];
+    tr.append(
+      el("td", { class: "l" }, `${t.id}${task ? " · " + (task.type === "change" ? task.title : task.title) : ""}`.slice(0, 80)),
+      el("td", { class: "l" }, task ? (task.level || "new site") : ""),
+      el("td", {}, `${t.by.size} of ${t.tried} (${fmt.pct(t.share)})`),
+      el("td", {}, String(t.runs)),
+      el("td", { class: "l" }, t.top),
+      el("td", { class: "l" }, [...t.by].join(", ")),
+    );
+    const go = () => { state.failFilter = { taskId: t.id }; state.failRun = null; renderFailures(); document.getElementById("failList").scrollIntoView({ behavior: "smooth", block: "nearest" }); };
+    tr.addEventListener("click", go);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    return tr;
+  }));
+  if (!taskRows.length) { tt.tBodies[0].append(el("tr")); tt.tBodies[0].rows[0].append(el("td", { class: "empty" }, "No failures.")); }
+
+  // Active filter line
+  const ff = state.failFilter;
+  const af = document.getElementById("failFilter");
+  af.replaceChildren();
+  if (ff) {
+    const parts = [ff.agent, ff.kind, ff.taskId].filter(Boolean).join(" · ");
+    const clear = el("button", { type: "button" }, "Show all");
+    clear.addEventListener("click", () => { state.failFilter = null; state.failRun = null; renderFailures(); });
+    af.append(el("span", {}, "Showing: " + parts), clear);
+  }
+
+  // List
+  const list = baseFiltered().filter(matchesFailFilter);
+  const lt = document.getElementById("failList");
+  const lh = el("tr");
+  for (const [h, l] of [["Agent", 1], ["Task", 1], ["Group", 1], ["What went wrong", 1], ["Evidence", 1]]) lh.append(el("th", { class: l ? "l" : "", scope: "col" }, h));
+  lt.replaceChildren(el("thead"), el("tbody"));
+  lt.tHead.append(lh);
+  const groupName = Object.fromEntries(GROUPS);
+  lt.tBodies[0].append(...list.slice(0, 200).map((r) => {
+    const f = FAILS[r.runId], first = f.reasons[0];
+    const tr = el("tr", { tabindex: "0", "aria-current": String(state.failRun === r.runId) });
+    const g = el("td", { class: "l" });
+    g.append(el("i", { class: "gdot " + f.group, "aria-hidden": "true" }), document.createTextNode(" " + groupName[f.group]));
+    const what = `${f.kinds.join(", ")}: ${first.text}${first.expected ? " Expected: " + first.expected : ""}${f.reasons.length > 1 ? ` (+${f.reasons.length - 1} more)` : ""}`;
+    tr.append(
+      el("td", { class: "l" }, r.agentId),
+      el("td", { class: "l" }, `${r.taskId}${levelOf(r) ? " (" + levelOf(r) + ")" : ""}`),
+      g,
+      el("td", { class: "l wrap" }, what),
+      el("td", { class: "l wrap ev" }, (first.found || "").slice(0, 140)),
+    );
+    tr.addEventListener("click", () => openFailure(r.runId));
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") openFailure(r.runId); });
+    return tr;
+  }));
+  if (!list.length) { lt.tBodies[0].append(el("tr")); lt.tBodies[0].rows[0].append(el("td", { class: "empty" }, "No failed runs match.")); }
+  if (state.failRun && !list.some((r) => r.runId === state.failRun)) state.failRun = null;
+  renderFailureDetail();
+}
+
+function openFailure(runId, scroll) {
+  state.failRun = runId;
+  const r = ALL.find((x) => x.runId === runId);
+  // Make sure the run is visible in the list.
+  if (r && !matchesFailFilter(r)) { state.failGroup = null; state.failFilter = { taskId: r.taskId }; }
+  renderFailures();
+  const d = document.getElementById("failDetail");
+  if (!d.hidden) d.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function frame(title, html) {
+  const fig = el("figure");
+  fig.append(el("figcaption", {}, title));
+  const f = el("iframe", { sandbox: "", title });
+  f.srcdoc = html || "<p style='font-family:sans-serif;padding:1rem'>No page.</p>";
+  fig.append(f);
+  return fig;
+}
+
+function renderFailureDetail() {
+  const d = document.getElementById("failDetail");
+  const r = state.failRun && ALL.find((x) => x.runId === state.failRun);
+  const f = r && FAILS[r.runId];
+  if (!f) { d.hidden = true; d.replaceChildren(); return; }
+  d.hidden = false;
+  const task = TASKS[r.taskId];
+  const groupName = Object.fromEntries(GROUPS);
+
+  const bar = el("div", { class: "detail-bar" });
+  const title = el("div", { class: "grow" });
+  title.append(el("strong", {}, `${r.agentId} · ${r.taskId}`), el("span", { class: "sub" }, `  ${levelOf(r) ? levelOf(r) + " change · " : task && task.type === "generate" ? "new site · " : ""}`));
+  const g = el("span", { class: "sub" });
+  g.append(el("i", { class: "gdot " + f.group, "aria-hidden": "true" }), document.createTextNode(" " + groupName[f.group]));
+  title.append(g);
+  bar.append(title);
+  if (r.ok && PAGES[r.runId]) {
+    const view = el("button", { type: "button" }, "View in Sites");
+    view.addEventListener("click", () => showRun(r));
+    bar.append(view);
+  }
+  const close = el("button", { type: "button" }, "Close");
+  close.addEventListener("click", () => { state.failRun = null; renderFailures(); });
+  bar.append(close);
+
+  const body = el("div", { class: "detail-body" });
+  if (task) {
+    body.append(el("div", { class: "task-text" }, task.type === "change" ? "Change request: " + task.text : task.text));
+  }
+
+  // Reasons with evidence
+  const ul = el("ul", { class: "reasons" });
+  for (const x of f.reasons) {
+    const li = el("li", { class: f.group });
+    li.append(el("span", { class: "k" }, x.kind + ". "), document.createTextNode(x.text));
+    if (x.expected) li.append(el("div", { class: "ev" }, "Expected: " + x.expected));
+    if (x.found) li.append(el("div", { class: "ev mono" }, x.found));
+    ul.append(li);
+  }
+  body.append(ul);
+
+  // Call facts
+  const dl = el("dl", { class: "kv" });
+  const facts = [
+    ["Model", r.model],
+    ["Stop reason", (r.stopReasons && r.stopReasons.length) ? r.stopReasons.join(", ") : "not recorded"],
+    ["Tokens", `${fmt.int(r.inputTokens)} in / ${fmt.int(r.outputTokens)} out`],
+    ["Time", `${fmt.s(r.totalMs)} total, first token ${fmt.s(r.ttftMs)}`],
+    ["Calls / retries", `${r.calls} / ${r.retries}`],
+    ["Cost", fmt.usd(r.costUsd)],
+  ];
+  if (r.errorStatus) facts.push(["HTTP status", String(r.errorStatus)]);
+  if (r.error) facts.push(["Error", r.error]);
+  if (r.escalated != null) facts.push(["Escalated", r.escalated ? "yes, the strong model answered" : "no"]);
+  for (const [k, v] of facts) dl.append(el("dt", {}, k), el("dd", {}, v));
+  body.append(dl);
+
+  // Diff
+  if (f.diff && f.diff.length) {
+    const h = el("h3", {}, "What changed (− removed, + added)");
+    const box = el("div", { class: "diff mono", role: "region", "aria-label": "Line changes" });
+    for (const line of f.diff) {
+      const cls = line.op === "+" ? "add" : line.op === "-" ? "del" : line.op === "…" ? "gap" : "";
+      const mark = line.op === "+" ? "+ " : line.op === "-" ? "− " : line.op === "…" ? "  " : "  ";
+      box.append(el("div", { class: cls }, line.op === "…" ? "  … " + line.text : mark + line.text));
+    }
+    body.append(h, box);
+  }
+
+  // Previews
+  if (r.ok) {
+    const result = f.highlighted || PAGES[r.runId];
+    const previews = el("div", { class: "previews" });
+    if (task && task.type === "change" && FIXTURES[task.base]) previews.append(frame("Original page", FIXTURES[task.base]));
+    previews.append(frame(f.highlighted ? "Result (made-up text highlighted)" : "Result", result));
+    body.append(el("h3", {}, "Pages"), previews);
+  }
+  d.replaceChildren(bar, body);
+}
+
+// ---------- runs table ----------
+function renderRuns(runs) {
+  const t = document.getElementById("runs");
+  const errors = runs.filter((r) => !r.ok).length;
+  document.getElementById("runsNote").textContent = `${runs.length} runs${errors ? `, ${errors} ended in an error` : ""}. Failed checks are named in the status column.`;
+  const head = el("tr");
+  for (const [h, l] of [["Agent", 1], ["Task", 1], ["Status", 1], ["First token"], ["Total"], ["Tokens in"], ["Tokens out"], ["Cost"], ["Changed"], ["Retries"], ["Page", 1]]) head.append(el("th", { class: l ? "l" : "", scope: "col" }, h));
+  const rows = runs.map((r) => {
+    const tr = el("tr");
+    const status = !r.ok ? ["status-error", "✕ " + failText(r)] : r.checksPass ? ["status-pass", "✓ pass"] : ["status-fail", "✕ " + failText(r)];
+    if (r.escalated) status[1] += " · escalated";
+    tr.append(
+      el("td", { class: "l" }, r.agentId),
+      el("td", { class: "l" }, `${taskName[r.taskType]}${levelOf(r) ? " (" + levelOf(r) + ")" : ""} · ${r.taskId}`),
+      (() => {
+        const td = el("td", { class: "l " + status[0], title: status[1] });
+        const label = status[1].length > 60 ? status[1].slice(0, 57) + "…" : status[1];
+        if (FAILS[r.runId]) {
+          const a = el("a", { href: "#failures" }, label);
+          a.addEventListener("click", (e) => { e.preventDefault(); openFailure(r.runId, true); });
+          td.append(a);
+        } else td.textContent = label;
+        return td;
+      })(),
+      el("td", {}, fmt.s(r.ttftMs)), el("td", {}, fmt.s(r.totalMs)),
+      el("td", {}, fmt.int(r.inputTokens)), el("td", {}, fmt.int(r.outputTokens)),
+      el("td", {}, fmt.usd(r.costUsd)), el("td", {}, r.diffFraction == null ? "–" : fmt.pct(r.diffFraction)),
+      el("td", {}, fmt.int(r.retries)),
+    );
+    const pageCell = el("td", { class: "l" });
+    if (r.ok) {
+      const b = el("a", { href: "#sites" }, "view");
+      b.addEventListener("click", (e) => { e.preventDefault(); showRun(r); });
+      pageCell.append(b);
+    } else pageCell.textContent = "–";
+    tr.append(pageCell);
+    return tr;
+  });
+  t.replaceChildren(el("thead"), el("tbody"));
+  t.tHead.append(head);
+  t.tBodies[0].append(...rows);
+}
+
+function render() {
+  const runs = filtered();
+  const rows = summarize(runs);
+  const label = state.batch === "__all" ? "all batches" : `batch ${state.batch}`;
+  document.getElementById("subtitle").textContent =
+    `${ALL.length ? label : "No runs yet: run npm run eval"} · generated ${new Date(GENERATED).toLocaleString()}`;
+  renderTiles(runs, rows);
+  renderLevels();
+  renderSummary(rows);
+  renderCharts(rows);
+  renderStrip(runs, rows);
+  renderRuns(runs);
+  renderSites(runs);
+  renderFailures();
+  drawAll();
+}
+let resizeTimer;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawAll, 100); });
+
+const GENERATED = "/*__GENERATED__*/";
+if (ALL.length) initControls();
+document.getElementById("level").addEventListener("change", (e) => { state.level = e.target.value; render(); });
+document.getElementById("exclProvider").addEventListener("change", (e) => { state.exclProvider = e.target.checked; render(); });
+initViewer();
+render();
+</script>
+</body>
+</html>
