@@ -1,4 +1,4 @@
-import type { AgentOutput, Brief, CallMetrics, LlmClient, SiteAgent } from "../core/types.ts";
+import type { AgentOutput, Brief, CallMetrics, LlmClient, SiteAgent, TextJob } from "../core/types.ts";
 import { SinglePromptAgent } from "./single-prompt.ts";
 import { briefText } from "./prompts.ts";
 
@@ -77,11 +77,16 @@ export class PlanThenBuildAgent implements SiteAgent {
       `<title>${escapeHtml(plan.title || brief.businessName)}</title>\n<style>\n${plan.css}\n</style>\n</head>\n` +
       `<body>\n${body}\n</body>\n</html>`;
     const calls: CallMetrics[] = [planRes.metrics, ...sectionResults.map((r) => r.metrics)];
-    return { html, calls };
+    return { output: html, calls };
   }
 
   applyChange(html: string, request: string): Promise<AgentOutput> {
     return this.#changer.applyChange(html, request);
+  }
+
+  /** Planning in sections is a website idea: other tasks get the single prompt. */
+  runText(job: TextJob): Promise<AgentOutput> {
+    return this.#changer.runText(job);
   }
 }
 

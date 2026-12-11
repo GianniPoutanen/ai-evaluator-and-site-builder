@@ -1,5 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { checkChange, checkGenerated, type CheckResult } from "./checks.ts";
+import { gradeDb } from "./db/grader.ts";
+import { DB_TASKS } from "./db/tasks.ts";
 import { BRIEFS } from "./tasks/briefs.ts";
 import { CHANGES } from "./tasks/changes.ts";
 
@@ -21,5 +23,11 @@ export async function scoreTask(taskId: string, html: string): Promise<CheckResu
   if (brief) return checkGenerated(brief, html);
   const change = CHANGES.find((c) => c.id === taskId);
   if (change) return checkChange(change, await loadFixture(change.baseSite), html);
+  const db = DB_TASKS.find((t) => t.id === taskId);
+  if (db) return dbCheckResult(gradeDb(db, html));
   return null;
+}
+
+export function dbCheckResult(g: ReturnType<typeof gradeDb>): CheckResult {
+  return { pass: g.pass, details: Object.fromEntries(g.outcomes.map((o) => [o.name, o.pass])), madeUp: [] };
 }

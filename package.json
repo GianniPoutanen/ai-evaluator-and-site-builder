@@ -12,7 +12,8 @@
     "report": "node src/cli/report.ts",
     "agents": "node --env-file-if-exists=.env src/cli/eval.ts --list",
     "typecheck": "tsc",
-    "dashboard": "node src/cli/dashboard.ts"
+    "dashboard": "node src/cli/dashboard.ts",
+    "check:db": "node src/cli/check-db-tasks.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

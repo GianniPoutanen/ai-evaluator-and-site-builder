@@ -139,6 +139,28 @@
   .viewer-bar button { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); cursor: pointer; }
   .viewer-bar button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
   .viewer iframe { display: block; width: 100%; height: 760px; border: 0; background: #fff; margin: 0 auto; }
+  .suites { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 14px 0 16px; }
+  .suites button { font: inherit; font-size: 14.5px; font-weight: 600; padding: 9px 16px; border: 0; border-bottom: 3px solid transparent;
+          background: none; color: var(--ink-2); cursor: pointer; margin-bottom: -1px; }
+  .suites button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+  .suites button:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+  .suites .n { font-weight: 400; color: var(--ink-2); font-size: 13px; margin-left: 6px; }
+  pre.sql { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--page);
+          overflow: auto; max-height: 520px; font: 12px/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre; }
+  #dbMatrix td.cell { text-align: center; font-weight: 600; }
+  #dbMatrix td.pass { color: var(--good-text); }
+  #dbMatrix td.fail { color: var(--critical); }
+  #dbMatrix td.na { color: var(--ink-2); font-weight: 400; }
+  #dbMatrix th.agent button { font: inherit; font-weight: 600; background: none; border: 0; color: var(--series); cursor: pointer; padding: 0;
+          text-decoration: underline; text-underline-offset: 2px; }
+  #dbMatrix th.agent[aria-current="true"] button { color: var(--ink); }
+  #dbMatrix td.l .kind { color: var(--ink-2); font-size: 12px; }
+  #dbMatrix tfoot td { font-weight: 600; border-top: 1px solid var(--border); }
+  .db-answer { margin-top: 16px; display: grid; gap: 10px; }
+  .db-answer .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .db-answer .bar .grow { flex: 1; }
+  .db-answer button { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); cursor: pointer; }
+  details.existing summary { cursor: pointer; color: var(--ink-2); font-size: 13px; margin: 8px 0; }
 </style>
 </head>
 <body>
@@ -146,17 +168,12 @@
   <h1>Agent evaluation</h1>
   <div class="sub" id="subtitle"></div>
 
+  <div class="suites" role="tablist" aria-label="Test type" id="suiteTabs"></div>
+
   <div class="controls">
     <label>Batch <select id="batch"></select></label>
-    <div class="seg" role="group" aria-label="Task type" id="taskSeg">
-      <button data-task="all" aria-pressed="true">All tasks</button>
-      <button data-task="generate" aria-pressed="false">New site</button>
-      <button data-task="change" aria-pressed="false">Change</button>
-    </div>
-    <label>Difficulty <select id="level">
-      <option value="all">All</option><option value="easy">Easy changes</option>
-      <option value="medium">Medium changes</option><option value="hard">Hard changes</option>
-    </select></label>
+    <div class="seg" role="group" aria-label="Task type" id="taskSeg"></div>
+    <label>Difficulty <select id="level"></select></label>
   </div>
 
   <div class="tiles" id="tiles"></div>
@@ -169,13 +186,13 @@
 
   <section class="card">
     <h2>Pass rate by difficulty</h2>
-    <p class="note">Share of runs that passed every check, and the cost per good result, for new sites and for each level of change. Shows which model is good enough for which job. Ignores the task and difficulty filters above.</p>
+    <p class="note" id="levelsNote"></p>
     <div class="scroll"><table id="levels"></table></div>
   </section>
 
   <section class="card" id="failures">
     <h2>Failures</h2>
-    <p class="note">Every failed run, sorted by what went wrong. <b>Provider problems</b> (rate limits, outages, keys) are outside the model's control. <b>Broken output</b> (empty, cut off, refused, not HTML) and <b>quality failures</b> (missing info, change not applied, made-up facts) are the model's. Click a count or a row to dig in.</p>
+    <p class="note">Every failed run, sorted by what went wrong. <b>Provider problems</b> (rate limits, outages, keys) are outside the model's control. <b>Broken output</b> (empty, cut off, refused, not valid HTML or SQL) and <b>quality failures</b> (the answer runs but gets something wrong) are the model's. Click a count or a row to dig in.</p>
     <div class="chips" id="failGroups" role="group" aria-label="Failure group"></div>
     <label class="toggle"><input type="checkbox" id="exclProvider"> Leave runs with provider problems out of every pass rate and chart on this page</label>
     <h3>By agent</h3>
@@ -190,6 +207,16 @@
   </section>
 
   <div class="grid2 charts" id="charts"></div>
+
+  <section class="card" id="dbs" hidden>
+    <h2>Databases</h2>
+    <p class="note">Every agent's database for one task (latest run of each agent in this selection). Each check runs in a fresh in-memory SQLite database using only the operations the agent wrote. Hover a ✕ for what was expected; click an agent to read its SQL.</p>
+    <div class="task-head"><label class="sub">Task <select id="dbTaskPick"></select></label></div>
+    <div class="task-text" id="dbTaskText"></div>
+    <details class="existing" id="dbExisting" hidden><summary>The existing database this migration starts from</summary><pre class="sql" id="dbExistingSql"></pre></details>
+    <div class="scroll"><table id="dbMatrix"></table></div>
+    <div class="db-answer" id="dbAnswer" hidden></div>
+  </section>
 
   <section class="card" id="sites">
     <h2>Sites</h2>
@@ -213,7 +240,7 @@
 
   <section class="card">
     <h2>Every run: total time</h2>
-    <p class="note">One dot per run, log scale. Hover for details, click to see the page it produced. Runs that ended in an error are listed in the table below only.</p>
+    <p class="note">One dot per run, log scale. Hover for details, click to see what it produced. Runs that ended in an error are listed in the table below only.</p>
     <div class="legend"><span><i class="key ok"></i>Passed checks</span><span><i class="key fail"></i>Failed a check</span></div>
     <div id="strip"></div>
   </section>
@@ -230,6 +257,7 @@
 <script id="pages" type="application/json">/*__PAGES__*/</script>
 <script id="tasks" type="application/json">/*__TASKS__*/</script>
 <script id="failures-data" type="application/json">/*__FAILURES__*/</script>
+<script id="dbchecks-data" type="application/json">/*__DBCHECKS__*/</script>
 <script>
 "use strict";
 const ALL = JSON.parse(document.getElementById("data").textContent);
@@ -237,13 +265,37 @@ const PAGES = JSON.parse(document.getElementById("pages").textContent);
 const { tasks: TASKS, fixtures: FIXTURES } = JSON.parse(document.getElementById("tasks").textContent);
 const FAILS = JSON.parse(document.getElementById("failures-data").textContent);
 const GROUPS = [["provider", "Provider problems"], ["broken", "Broken output"], ["quality", "Quality failures"]];
+const DBCHECKS = JSON.parse(document.getElementById("dbchecks-data").textContent);
 const KINDS = {
   provider: ["Rate limited", "Blocked", "Provider error", "Setup / key"],
-  broken: ["Empty or not HTML", "Cut off", "Refused", "Unusable plan"],
-  quality: ["Missing business info", "Change not applied", "Old text left in", "Made-up facts"],
+  broken: ["Empty or not HTML", "Invalid SQL", "Cut off", "Refused", "Unusable plan"],
+  quality: [
+    "Missing business info", "Change not applied", "Old text left in", "Made-up facts",
+    "Missing operation", "Wrong result", "Allowed bad data", "Data lost in migration", "Weak design",
+  ],
 };
+/** One entry per test type. Everything on the page shows one suite at a time. */
+const SUITES = {
+  site: {
+    label: "Websites",
+    tasks: [["all", "All tasks"], ["generate", "New site"], ["change", "Change"]],
+    levels: [["all", "All"], ["easy", "Easy changes"], ["medium", "Medium changes"], ["hard", "Hard changes"]],
+    levelCols: [["generate", null, "New site"], ["change", "easy", "Easy change"], ["change", "medium", "Medium change"], ["change", "hard", "Hard change"]],
+    levelsNote: "Share of runs that passed every check, and the cost per good result, for new sites and for each level of change. Shows which model is good enough for which job. Ignores the task and difficulty filters above.",
+    answer: "page",
+  },
+  db: {
+    label: "Databases",
+    tasks: [["all", "All tasks"], ["schema", "New design"], ["migration", "Migration"]],
+    levels: [["all", "All"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]],
+    levelCols: [[null, "easy", "Easy"], [null, "medium", "Medium"], [null, "hard", "Hard"], ["migration", null, "Migration"]],
+    levelsNote: "Share of runs that passed every check, and the cost per good result, by difficulty. Migrations (changing a database that already has data) are also shown on their own. Ignores the task and difficulty filters above.",
+    answer: "SQL",
+  },
+};
+const suiteOf = (r) => r.suite || "site";
 const SVGNS = "http://www.w3.org/2000/svg";
-const state = { failGroup: null, failFilter: null, failRun: null, exclProvider: false, batch: null, task: "all", level: "all", sort: { key: "costPerGood", dir: 1 }, siteTask: null, viewing: null };
+const state = { suite: location.hash === "#db" ? "db" : "site", dbTask: null, dbRun: null, failGroup: null, failFilter: null, failRun: null, exclProvider: false, batch: null, task: "all", level: "all", sort: { key: "costPerGood", dir: 1 }, siteTask: null, viewing: null };
 
 // ---------- helpers ----------
 const el = (tag, attrs = {}, text) => {
@@ -270,13 +322,13 @@ const fmt = {
   pct: (n) => (n == null ? "–" : Math.round(n * 100) + "%"),
   usd: (n) => (n == null ? "?" : n === 0 ? "$0" : n < 0.01 ? "$" + n.toFixed(4) : "$" + n.toFixed(3)),
 };
-const taskName = { generate: "new site", change: "change" };
+const taskName = { generate: "new site", change: "change", schema: "new design", migration: "migration" };
 
 // Fixed agent order (first appearance in the log), so colour-free charts line up row for row.
 const AGENT_ORDER = [...new Set(ALL.map((r) => r.agentId))];
 
 const levelOf = (r) => (TASKS[r.taskId] && TASKS[r.taskId].level) || r.level || null;
-const inBatch = (r) => state.batch === "__all" || r.batchId === state.batch;
+const inBatch = (r) => suiteOf(r) === state.suite && (state.batch === "__all" || r.batchId === state.batch);
 const isProviderFail = (r) => FAILS[r.runId] && FAILS[r.runId].group === "provider";
 /** Batch, task and difficulty filters only: the failure section always shows provider problems. */
 function baseFiltered() {
@@ -331,28 +383,62 @@ function showTip(evt, lines) {
 const hideTip = () => (tip.style.display = "none");
 
 // ---------- controls ----------
+function renderSuiteTabs() {
+  const host = document.getElementById("suiteTabs");
+  host.replaceChildren(...Object.entries(SUITES).map(([id, s]) => {
+    const n = ALL.filter((r) => suiteOf(r) === id).length;
+    const b = el("button", { role: "tab", type: "button", "aria-selected": String(state.suite === id), tabindex: state.suite === id ? "0" : "-1" });
+    b.append(document.createTextNode(s.label), el("span", { class: "n" }, `${n} runs`));
+    b.addEventListener("click", () => switchSuite(id));
+    b.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      const ids = Object.keys(SUITES), i = ids.indexOf(state.suite);
+      switchSuite(ids[(i + (e.key === "ArrowRight" ? 1 : ids.length - 1)) % ids.length]);
+      host.querySelector('[aria-selected="true"]').focus();
+    });
+    return b;
+  }));
+}
+function switchSuite(id) {
+  if (state.suite === id) return;
+  state.suite = id;
+  history.replaceState(null, "", id === "db" ? "#db" : "#");
+  Object.assign(state, { task: "all", level: "all", failGroup: null, failFilter: null, failRun: null, siteTask: null, dbTask: null, dbRun: null });
+  closeViewer();
+  initControls();
+  render();
+}
 function initControls() {
-  const batches = [...new Set(ALL.map((r) => r.batchId))].sort();
+  renderSuiteTabs();
+  const S = SUITES[state.suite];
+  const mine = ALL.filter((r) => suiteOf(r) === state.suite);
+  const batches = [...new Set(mine.map((r) => r.batchId))].sort();
   const sel = document.getElementById("batch");
-  const counts = (b) => ALL.filter((r) => r.batchId === b).length;
+  const counts = (b) => mine.filter((r) => r.batchId === b).length;
+  sel.replaceChildren();
   for (const b of batches.slice().reverse()) {
-    const agents = [...new Set(ALL.filter((r) => r.batchId === b).map((r) => r.agentId))];
+    const agents = [...new Set(mine.filter((r) => r.batchId === b).map((r) => r.agentId))];
     sel.append(el("option", { value: b }, `${b.slice(0, 10)} ${b.slice(11, 16).replace("-", ":")} · ${counts(b)} runs · ${agents.join(", ")}`));
   }
-  sel.append(el("option", { value: "__all" }, `All batches · ${ALL.length} runs`));
+  sel.append(el("option", { value: "__all" }, `All batches · ${mine.length} runs`));
   // Default: the batch with the most runs among the latest few, so a tiny test batch doesn't hide the full run.
   const latest = batches.at(-1);
-  const biggestRecent = batches.slice(-5).reduce((a, b) => (counts(b) > counts(a) ? b : a), latest);
-  state.batch = biggestRecent;
+  state.batch = latest ? batches.slice(-5).reduce((a, b) => (counts(b) > counts(a) ? b : a), latest) : "__all";
   sel.value = state.batch;
-  sel.addEventListener("change", () => { state.batch = sel.value; render(); });
-  for (const b of document.querySelectorAll("#taskSeg button")) {
+  sel.onchange = () => { state.batch = sel.value; render(); };
+  const seg = document.getElementById("taskSeg");
+  seg.replaceChildren(...S.tasks.map(([v, label]) => {
+    const b = el("button", { type: "button", "data-task": v, "aria-pressed": String(state.task === v) }, label);
     b.addEventListener("click", () => {
-      state.task = b.dataset.task;
-      for (const o of document.querySelectorAll("#taskSeg button")) o.setAttribute("aria-pressed", String(o === b));
+      state.task = v;
+      for (const o of seg.querySelectorAll("button")) o.setAttribute("aria-pressed", String(o === b));
       render();
     });
-  }
+    return b;
+  }));
+  const level = document.getElementById("level");
+  level.replaceChildren(...S.levels.map(([v, label]) => el("option", { value: v }, label)));
+  level.value = state.level;
 }
 
 // ---------- tiles ----------
@@ -370,7 +456,9 @@ function renderTiles(runs, rows) {
     ["Runs", fmt.int(runs.length), `${rows.length} agent${rows.length === 1 ? "" : "s"}`],
     ["Passed every check", fmt.pct(runs.length ? good / runs.length : null), `${good} of ${runs.length}`],
     ["Total spend", fmt.usd(spend), "free tiers count as $0"],
-    ["Pages with made-up facts", fmt.int(runs.filter((r) => r.madeUp && r.madeUp.length).length), "invented reviews, contacts, prices, claims"],
+    state.suite === "db"
+      ? ["Accepted bad data", fmt.int(runs.filter((r) => FAILS[r.runId] && FAILS[r.runId].kinds.includes("Allowed bad data")).length), "databases that let in data the task forbids"]
+      : ["Pages with made-up facts", fmt.int(runs.filter((r) => r.madeUp && r.madeUp.length).length), "invented reviews, contacts, prices, claims"],
     ["Fastest (median time)", fastest ? fastest.agent : "–", fastest ? fmt.s(fastest.time) + " per task" : ""],
     ["Cheapest good result", cheapest ? cheapest.agent : "–", cheapest ? `${fmt.usd(cheapest.costPerGood)} · ${fmt.pct(cheapest.passRate)} passed` : ""],
   ];
@@ -385,7 +473,8 @@ function renderTiles(runs, rows) {
 function renderLevels() {
   const t = document.getElementById("levels");
   const runs = ALL.filter((r) => inBatch(r) && !(state.exclProvider && isProviderFail(r)));
-  const kinds = [["generate", null, "New site"], ["change", "easy", "Easy change"], ["change", "medium", "Medium change"], ["change", "hard", "Hard change"]];
+  const kinds = SUITES[state.suite].levelCols;
+  document.getElementById("levelsNote").textContent = SUITES[state.suite].levelsNote;
   const agents = AGENT_ORDER.filter((a) => runs.some((r) => r.agentId === a));
   const head = el("tr");
   head.append(el("th", { class: "l", scope: "col" }, "Agent"));
@@ -394,7 +483,7 @@ function renderLevels() {
     const tr = el("tr");
     tr.append(el("td", { class: "l" }, a));
     for (const [type, level] of kinds) {
-      const rs = runs.filter((r) => r.agentId === a && r.taskType === type && (level === null || levelOf(r) === level));
+      const rs = runs.filter((r) => r.agentId === a && (type === null || r.taskType === type) && (level === null || levelOf(r) === level));
       const td = el("td");
       if (!rs.length) td.textContent = "–";
       else {
@@ -425,13 +514,14 @@ const COLS = [
   { key: "outTok", label: "Tokens out (avg)", f: fmt.int },
   { key: "totalCost", label: "Spend", f: fmt.usd },
   { key: "costPerGood", label: "Cost / good result", f: fmt.usd, headline: true },
-  { key: "diff", label: "Page changed (p50)", f: fmt.pct },
-  { key: "madeUpRate", label: "Made-up facts", f: fmt.pct },
+  { key: "diff", label: "Page changed (p50)", f: fmt.pct, suite: "site" },
+  { key: "madeUpRate", label: "Made-up facts", f: fmt.pct, suite: "site" },
   { key: "escalated", label: "Escalated", f: fmt.pct },
   { key: "retries", label: "Retries", f: fmt.int },
 ];
 function renderSummary(rows) {
   const t = document.getElementById("summary");
+  const COLS_NOW = COLS.filter((c) => !c.suite || c.suite === state.suite);
   const { key, dir } = state.sort;
   const sorted = [...rows].sort((a, b) => {
     const x = a[key], y = b[key];
@@ -441,7 +531,7 @@ function renderSummary(rows) {
     return (typeof x === "string" ? x.localeCompare(y) : x - y) * dir;
   });
   const head = el("tr");
-  for (const c of COLS) {
+  for (const c of COLS_NOW) {
     const th = el("th", { class: (c.l ? "l " : "") + (c.headline ? "headline" : ""), tabindex: "0", scope: "col" }, c.label);
     if (c.key === key) th.setAttribute("aria-sort", dir === 1 ? "ascending" : "descending");
     const go = () => { state.sort = { key: c.key, dir: c.key === key ? -dir : 1 }; renderSummary(rows); };
@@ -451,7 +541,7 @@ function renderSummary(rows) {
   }
   const body = sorted.map((r) => {
     const tr = el("tr");
-    for (const c of COLS) tr.append(el("td", { class: (c.l ? "l " : "") + (c.headline ? "headline" : "") }, c.f(r[c.key])));
+    for (const c of COLS_NOW) tr.append(el("td", { class: (c.l ? "l " : "") + (c.headline ? "headline" : "") }, c.f(r[c.key])));
     return tr;
   });
   if (!rows.length) { t.replaceChildren(el("tr", {}, "")); t.rows[0].append(el("td", { class: "empty" }, "No runs for this selection.")); return; }
@@ -528,13 +618,13 @@ function renderCharts(rows) {
   const charts = document.getElementById("charts");
   const s1 = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + " s";
   const list = [
-    barChart({ title: "Passed every check", note: "Share of runs whose page passed all automatic checks (errors count as fails).", rows, value: (r) => r.passRate, format: fmt.pct, tickFormat: fmt.pct, max: 1 }),
+    barChart({ title: "Passed every check", note: `Share of runs whose ${SUITES[state.suite].answer} passed all automatic checks (errors count as fails).`, rows, value: (r) => r.passRate, format: fmt.pct, tickFormat: fmt.pct, max: 1 }),
     barChart({ title: "Cost per good result", note: "Total spend ÷ runs that passed. Free tiers show $0; '?' prices are left out.", rows, value: (r) => r.costPerGood, format: fmt.usd, tickFormat: usdTick }),
     barChart({ title: "Total time per task (median)", note: "Wall-clock time, including any waits for rate limits.", rows, value: (r) => (r.time == null ? null : r.time / 1000), format: s1, tickFormat: (v) => Math.round(v * 10) / 10 + " s" }),
     barChart({ title: "Time to first token (median)", note: "How long before text starts arriving. Thinking models spend part of this thinking.", rows, value: (r) => (r.ttft == null ? null : r.ttft / 1000), format: s1, tickFormat: (v) => Math.round(v * 10) / 10 + " s" }),
     barChart({ title: "Output tokens per task (average)", note: "Includes hidden thinking tokens. Compare within a provider, not across.", rows, value: (r) => r.outTok, format: fmt.int, tickFormat: (v) => (v >= 10000 ? Math.round(v / 1000) + "K" : fmt.int(v)) }),
   ];
-  if (state.task !== "generate") {
+  if (state.suite === "site" && state.task !== "generate") {
     list.push(barChart({ title: "Page changed on change tasks (median)", note: "Share of lines that differ from the original page. Lower means a more surgical edit.", rows, value: (r) => r.diff, format: fmt.pct, tickFormat: fmt.pct }));
   }
   charts.replaceChildren(...list);
@@ -681,6 +771,7 @@ function closeViewer() {
   markCurrent(null);
 }
 function showRun(r) {
+  if (suiteOf(r) === "db") { showDbRun(r); return; }
   state.siteTask = r.taskId;
   renderSites(filtered());
   openViewer({ run: r });
@@ -698,6 +789,101 @@ function initViewer() {
       for (const o of document.querySelectorAll("#widthSeg button")) o.setAttribute("aria-pressed", String(o === b));
     });
   }
+}
+
+// ---------- databases ----------
+const DB_KIND_LABEL = { setup: "runs", operation: "operation", design: "design", result: "result", rejects: "refuses bad data", keeps: "keeps data" };
+function renderDbs(runs) {
+  const pick = document.getElementById("dbTaskPick");
+  const ids = [...new Set(runs.map((r) => r.taskId))].sort();
+  const matrix = document.getElementById("dbMatrix");
+  if (!ids.length) {
+    pick.replaceChildren();
+    document.getElementById("dbTaskText").textContent = "No database runs for this selection. Run one with: npm run eval -- --suite db --agents mock";
+    document.getElementById("dbExisting").hidden = true;
+    matrix.replaceChildren();
+    document.getElementById("dbAnswer").hidden = true;
+    return;
+  }
+  if (!ids.includes(state.dbTask)) state.dbTask = ids[0];
+  pick.replaceChildren(...ids.map((id) => el("option", { value: id }, `${id} · ${TASKS[id] ? TASKS[id].title + " (" + TASKS[id].level + ")" : ""}`)));
+  pick.value = state.dbTask;
+  pick.onchange = () => { state.dbTask = pick.value; state.dbRun = null; renderDbs(filtered()); };
+
+  const task = TASKS[state.dbTask];
+  document.getElementById("dbTaskText").textContent = task ? task.text : "";
+  document.getElementById("dbExisting").hidden = !(task && task.existing);
+  document.getElementById("dbExistingSql").textContent = (task && task.existing) || "";
+
+  const latest = latestBy(runs.filter((r) => r.taskId === state.dbTask));
+  if (!latest.some((r) => r.runId === state.dbRun)) state.dbRun = null;
+  const checks = (task && task.checks) || [];
+  const head = el("tr");
+  head.append(el("th", { class: "l", scope: "col" }, "Check"));
+  for (const r of latest) {
+    const th = el("th", { class: "agent", scope: "col", "aria-current": String(state.dbRun === r.runId) });
+    const b = el("button", { type: "button", title: `Show ${r.agentId}'s SQL` }, r.agentId);
+    b.addEventListener("click", () => { state.dbRun = r.runId; renderDbs(filtered()); document.getElementById("dbAnswer").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
+    th.append(b);
+    head.append(th);
+  }
+  const body = checks.map((c) => {
+    const tr = el("tr");
+    const name = el("td", { class: "l" });
+    name.append(document.createTextNode(c.name + " "), el("span", { class: "kind" }, "· " + DB_KIND_LABEL[c.kind]));
+    tr.append(name);
+    for (const r of latest) {
+      const o = (DBCHECKS[r.runId] || []).find((x) => x.name === c.name);
+      if (!r.ok) { tr.append(el("td", { class: "cell na", title: r.error || "error" }, "error")); continue; }
+      if (!o) { tr.append(el("td", { class: "cell na", title: "Not run: an earlier step failed" }, "–")); continue; }
+      const td = el("td", { class: "cell " + (o.pass ? "pass" : "fail"), tabindex: o.pass ? "-1" : "0", "aria-label": `${r.agentId}: ${o.pass ? "passed" : "failed"}` }, o.pass ? "✓" : "✕");
+      if (!o.pass) {
+        const lines = () => [["strong", `${r.agentId}: ${c.name}`], ["", "Expected: " + (o.expected || "")], ["muted", "Got: " + (o.found || "")]];
+        td.addEventListener("pointermove", (e) => showTip(e, lines()));
+        td.addEventListener("focus", (e) => showTip(e, lines()));
+        td.addEventListener("pointerleave", hideTip);
+        td.addEventListener("blur", hideTip);
+      }
+      tr.append(td);
+    }
+    return tr;
+  });
+  const foot = el("tr");
+  foot.append(el("td", { class: "l" }, "Passed"));
+  for (const r of latest) {
+    const os = DBCHECKS[r.runId] || [];
+    foot.append(el("td", { class: "cell" }, r.ok ? `${os.filter((o) => o.pass).length} of ${checks.length}` : "error"));
+  }
+  matrix.replaceChildren(el("thead"), el("tbody"), el("tfoot"));
+  matrix.tHead.append(head);
+  matrix.tBodies[0].append(...body);
+  matrix.tFoot.append(foot);
+  renderDbAnswer();
+}
+function renderDbAnswer() {
+  const box = document.getElementById("dbAnswer");
+  const r = state.dbRun && ALL.find((x) => x.runId === state.dbRun);
+  if (!r) { box.hidden = true; box.replaceChildren(); return; }
+  box.hidden = false;
+  const bar = el("div", { class: "bar" });
+  const t = el("div", { class: "grow" });
+  t.append(el("strong", {}, r.agentId), el("span", { class: "sub" }, `  ${r.model} · ${r.checksPass ? "✓ passed every check" : "✕ " + failText(r)} · ${fmt.s(r.totalMs)} · ${fmt.usd(r.costUsd)}`));
+  bar.append(t);
+  if (FAILS[r.runId]) {
+    const why = el("button", { type: "button" }, "Why it failed");
+    why.addEventListener("click", () => openFailure(r.runId, true));
+    bar.append(why);
+  }
+  const close = el("button", { type: "button" }, "Close");
+  close.addEventListener("click", () => { state.dbRun = null; renderDbs(filtered()); });
+  bar.append(close);
+  box.replaceChildren(bar, el("pre", { class: "sql", "aria-label": `SQL written by ${r.agentId}` }, r.ok ? (PAGES[r.runId] || "(SQL file not found)") : "Error: " + (r.error || "")));
+}
+function showDbRun(r) {
+  state.dbTask = r.taskId;
+  state.dbRun = r.runId;
+  renderDbs(filtered());
+  document.getElementById("dbAnswer").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // ---------- failures ----------
@@ -880,7 +1066,7 @@ function renderFailureDetail() {
   title.append(g);
   bar.append(title);
   if (r.ok && PAGES[r.runId]) {
-    const view = el("button", { type: "button" }, "View in Sites");
+    const view = el("button", { type: "button" }, suiteOf(r) === "db" ? "View in Databases" : "View in Sites");
     view.addEventListener("click", () => showRun(r));
     bar.append(view);
   }
@@ -932,8 +1118,11 @@ function renderFailureDetail() {
     body.append(h, box);
   }
 
-  // Previews
-  if (r.ok) {
+  // Previews (websites) or the SQL (databases)
+  if (r.ok && suiteOf(r) === "db") {
+    if (task && task.existing) body.append(el("h3", {}, "Existing database"), el("pre", { class: "sql" }, task.existing));
+    body.append(el("h3", {}, "SQL the agent wrote"), el("pre", { class: "sql" }, PAGES[r.runId] || "(not found)"));
+  } else if (r.ok) {
     const result = f.highlighted || PAGES[r.runId];
     const previews = el("div", { class: "previews" });
     if (task && task.type === "change" && FIXTURES[task.base]) previews.append(frame("Original page", FIXTURES[task.base]));
@@ -949,7 +1138,7 @@ function renderRuns(runs) {
   const errors = runs.filter((r) => !r.ok).length;
   document.getElementById("runsNote").textContent = `${runs.length} runs${errors ? `, ${errors} ended in an error` : ""}. Failed checks are named in the status column.`;
   const head = el("tr");
-  for (const [h, l] of [["Agent", 1], ["Task", 1], ["Status", 1], ["First token"], ["Total"], ["Tokens in"], ["Tokens out"], ["Cost"], ["Changed"], ["Retries"], ["Page", 1]]) head.append(el("th", { class: l ? "l" : "", scope: "col" }, h));
+  for (const [h, l] of [["Agent", 1], ["Task", 1], ["Status", 1], ["First token"], ["Total"], ["Tokens in"], ["Tokens out"], ["Cost"], ...(state.suite === "site" ? [["Changed"]] : []), ["Retries"], [state.suite === "site" ? "Page" : "SQL", 1]]) head.append(el("th", { class: l ? "l" : "", scope: "col" }, h));
   const rows = runs.map((r) => {
     const tr = el("tr");
     const status = !r.ok ? ["status-error", "✕ " + failText(r)] : r.checksPass ? ["status-pass", "✓ pass"] : ["status-fail", "✕ " + failText(r)];
@@ -969,12 +1158,12 @@ function renderRuns(runs) {
       })(),
       el("td", {}, fmt.s(r.ttftMs)), el("td", {}, fmt.s(r.totalMs)),
       el("td", {}, fmt.int(r.inputTokens)), el("td", {}, fmt.int(r.outputTokens)),
-      el("td", {}, fmt.usd(r.costUsd)), el("td", {}, r.diffFraction == null ? "–" : fmt.pct(r.diffFraction)),
+      el("td", {}, fmt.usd(r.costUsd)), ...(state.suite === "site" ? [el("td", {}, r.diffFraction == null ? "–" : fmt.pct(r.diffFraction))] : []),
       el("td", {}, fmt.int(r.retries)),
     );
     const pageCell = el("td", { class: "l" });
     if (r.ok) {
-      const b = el("a", { href: "#sites" }, "view");
+      const b = el("a", { href: state.suite === "site" ? "#sites" : "#dbs" }, "view");
       b.addEventListener("click", (e) => { e.preventDefault(); showRun(r); });
       pageCell.append(b);
     } else pageCell.textContent = "–";
@@ -998,7 +1187,9 @@ function render() {
   renderCharts(rows);
   renderStrip(runs, rows);
   renderRuns(runs);
-  renderSites(runs);
+  document.getElementById("sites").hidden = state.suite !== "site";
+  document.getElementById("dbs").hidden = state.suite !== "db";
+  if (state.suite === "site") renderSites(runs); else renderDbs(runs);
   renderFailures();
   drawAll();
 }
@@ -1006,7 +1197,8 @@ let resizeTimer;
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawAll, 100); });
 
 const GENERATED = "/*__GENERATED__*/";
-if (ALL.length) initControls();
+if (!ALL.some((r) => suiteOf(r) === state.suite) && ALL.length) state.suite = suiteOf(ALL[0]);
+initControls();
 document.getElementById("level").addEventListener("change", (e) => { state.level = e.target.value; render(); });
 document.getElementById("exclProvider").addEventListener("change", (e) => { state.exclProvider = e.target.checked; render(); });
 initViewer();

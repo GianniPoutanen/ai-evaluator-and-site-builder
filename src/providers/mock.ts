@@ -16,7 +16,13 @@ export class MockClient implements LlmClient {
     const existing = req.prompt.match(/<!DOCTYPE html>[\s\S]*<\/html>/i)?.[0];
     const field = (k: string) => req.prompt.match(new RegExp(`^${k}: (.*)$`, "m"))?.[1] ?? "";
     let text: string;
-    if (req.prompt.includes("Return JSON")) {
+    if (req.system.includes("SQLite")) {
+      // A fixed answer that fits the contact-list task only, so other database tasks show failures.
+      text =
+        "CREATE TABLE contacts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE);\n" +
+        "-- name: add_contact\nINSERT INTO contacts (name, email) VALUES (:name, :email) RETURNING id;\n" +
+        "-- name: contact_by_email\nSELECT name FROM contacts WHERE email = :email;";
+    } else if (req.prompt.includes("Return JSON")) {
       text = JSON.stringify({
         title: field("Business name"),
         css: "body{font-family:sans-serif;margin:0}section{padding:2rem}",

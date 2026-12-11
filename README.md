@@ -80,6 +80,23 @@ The 28 change tasks are tagged **easy** (swap text: hours, phone, price), **medi
 
 `cascade-groq-haiku`, `cascade-groq-opus` and `cascade-haiku-opus` try the cheap model first and call the strong one only when the answer fails a gate. The gate uses only checks that also work in production, where no expected answer exists (a complete page, the brief's details present, something actually changed, no made-up facts). It never sees the eval's expectations, so a wrong-but-plausible cheap answer gets through here just as it would for a real customer. Compare their cost per good result with the strong model alone.
 
+### Test types
+
+Tests are grouped into suites, and the dashboard has one tab per suite. Every agent works for every suite: website-only approaches (plan-then-build) answer other suites with a single prompt, and cascades use each suite's own production gate.
+
+- **Websites** (`--suite site`, the default): 20 new sites and 28 changes.
+- **Databases** (`--suite db`): 8 tasks (2 easy, 3 medium, 3 hard, one of them a migration of a database that already holds data). The model writes a SQLite schema plus named operations (`-- name: add_staff` followed by one statement). The grader runs each hidden check in a fresh in-memory database (Node's built-in `node:sqlite`, no setup) using only those operations: does it give the right answers, does the database itself refuse bad data, does a migration keep existing data, does every table have a primary key. A cascade only checks that the SQL runs and every operation exists, never the hidden checks.
+
+```powershell
+npm run eval -- --suite db --agents mock
+```
+
+`fixtures/db/` holds a correct reference answer for every database task. `npm run check:db` grades them: every one must pass, or the test itself is wrong. Run it after changing a task or the grader.
+
+To add a suite: a task list, a prompt that returns a `TextJob` (see `src/eval/db/grader.ts`), a grader, failure kinds in `src/eval/failures.ts`, and a tab in `SUITES` in the dashboard template.
+
+To view the dashboard once it is over about 1 MB, serve the folder instead of opening the file: `python -m http.server 8123 --directory runs`, then open http://localhost:8123/dashboard.html (add `#db` for the database tab).
+
 ### Failures
 
 The dashboard's *Failures* section sorts every failed run into **provider problems** (rate limit, blocked, outage, key: not the model's fault), **broken output** (empty, cut off, refused, not HTML) and **quality failures** (missing business info, change not applied, old text left in, made-up facts). It shows a grid of agents × failure kinds, the tasks most agents fail (often a sign of a bad test rather than weak models), and for each failed run: the request, each reason with evidence (the closest text the page actually has, or where unwanted text still is), stop reason, tokens, HTTP status, a line diff for changes, and the page with any made-up text highlighted. A switch leaves provider problems out of every pass rate. The logic is in `src/eval/failures.ts`.

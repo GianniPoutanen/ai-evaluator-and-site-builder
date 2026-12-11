@@ -1,4 +1,4 @@
-import type { AgentOutput, Brief, CallMetrics, SiteAgent } from "../core/types.ts";
+import type { AgentOutput, Brief, CallMetrics, SiteAgent, TextJob } from "../core/types.ts";
 import { gateChange, gateGenerated } from "../eval/checks.ts";
 
 /**
@@ -32,13 +32,13 @@ export class CascadeAgent implements SiteAgent {
     let cheapCalls: CallMetrics[] = [];
     try {
       const first = await cheapCall();
-      if (gate(first.html)) return { ...first, escalated: false };
+      if (gate(first.output)) return { ...first, escalated: false };
       cheapCalls = first.calls;
     } catch {
       // The cheap model errored (rate limit, outage): escalate. Its partial usage is unknown.
     }
     const second = await strongCall();
-    return { html: second.html, calls: [...cheapCalls, ...second.calls], escalated: true };
+    return { output: second.output, calls: [...cheapCalls, ...second.calls], escalated: true };
   }
 
   generateSite(brief: Brief): Promise<AgentOutput> {
@@ -54,6 +54,14 @@ export class CascadeAgent implements SiteAgent {
       () => this.#cheap.applyChange(html, request),
       () => this.#strong.applyChange(html, request),
       (out) => gateChange(html, request, out),
+    );
+  }
+
+  runText(job: TextJob): Promise<AgentOutput> {
+    return this.#run(
+      () => this.#cheap.runText(job),
+      () => this.#strong.runText(job),
+      (out) => job.gate(out),
     );
   }
 }

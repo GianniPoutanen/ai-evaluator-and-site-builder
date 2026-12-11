@@ -19,7 +19,7 @@ const pct = (n: number | null) => (n === null ? "-" : Math.round(n * 100) + "%")
 export function summarize(runs: RunRecord[]): Record<string, string | number>[] {
   const groups = new Map<string, RunRecord[]>();
   for (const r of runs) {
-    const task = r.taskType === "change" && r.level ? `change:${r.level}` : r.taskType;
+    const task = r.taskType !== "generate" && r.level ? `${r.taskType}:${r.level}` : r.taskType;
     const k = `${r.agentId}\u0000${task}`;
     groups.set(k, [...(groups.get(k) ?? []), r]);
   }

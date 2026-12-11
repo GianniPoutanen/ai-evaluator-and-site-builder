@@ -76,11 +76,26 @@ export interface ChangeTask {
 }
 
 export interface AgentOutput {
-  html: string;
+  /** The answer: an HTML page for website tasks, SQL for database tasks. */
+  output: string;
   /** Every model call the agent made for this task. */
   calls: CallMetrics[];
   /** Cascade agents only: true when the cheap model's answer failed the gate and the strong model was used. */
   escalated?: boolean;
+}
+
+/**
+ * A task for any test suite other than websites: one prompt in, one text answer out.
+ * The suite supplies the prompts, how to pull the answer out of the reply, and the production gate
+ * a cascade uses to decide whether the cheap model's answer is good enough.
+ */
+export interface TextJob {
+  system: string;
+  prompt: string;
+  maxTokens: number;
+  extract(reply: string): string;
+  /** Checks that work without knowing the right answer (e.g. "the SQL runs"). Never the hidden test checks. */
+  gate(output: string): boolean;
 }
 
 /** The shared interface every agent implements. An "agent" is an approach on a model. */
@@ -91,4 +106,6 @@ export interface SiteAgent {
   readonly provider: string;
   generateSite(brief: Brief): Promise<AgentOutput>;
   applyChange(html: string, request: string): Promise<AgentOutput>;
+  /** Any non-website task. Approaches that are specific to websites (plan-then-build) answer with one prompt here. */
+  runText(job: TextJob): Promise<AgentOutput>;
 }

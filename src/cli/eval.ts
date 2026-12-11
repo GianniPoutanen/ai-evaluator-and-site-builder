@@ -7,12 +7,17 @@ import type { AgentOutput, SiteAgent } from "../core/types.ts";
 import { checkChange, checkGenerated, type CheckResult } from "../eval/checks.ts";
 import { appendRun, saveOutput, sumCalls, type RunRecord } from "../eval/runlog.ts";
 import { summarize } from "../eval/summary.ts";
+import { dbJob, gradeDb } from "../eval/db/grader.ts";
+import { DB_TASKS } from "../eval/db/tasks.ts";
+import type { Suite } from "../eval/runlog.ts";
+import { dbCheckResult } from "../eval/score.ts";
 import { BRIEFS } from "../eval/tasks/briefs.ts";
 import { CHANGES } from "../eval/tasks/changes.ts";
 
 const { values: args } = parseArgs({
   options: {
     agents: { type: "string", short: "a" },
+    suite: { type: "string", short: "s", default: "site" },
     tasks: { type: "string", short: "t", default: "all" },
     limit: { type: "string", short: "n" },
     repeat: { type: "string", short: "r", default: "1" },
@@ -44,7 +49,8 @@ function pickAgents(): SiteAgent[] {
 }
 
 interface Job {
-  taskType: "generate" | "change";
+  suite: Suite;
+  taskType: RunRecord["taskType"];
   taskId: string;
   level: string | null;
   run: (a: SiteAgent) => Promise<AgentOutput>;
@@ -53,21 +59,31 @@ interface Job {
 
 async function buildJobs(): Promise<Job[]> {
   const limit = args.limit ? Number(args.limit) : Infinity;
+  const levels = args.level ? args.level.split(",") : null;
   const jobs: Job[] = [];
+  if (args.suite === "db") {
+    const ids = args.tasks === "all" ? null : args.tasks!.split(",");
+    for (const t of DB_TASKS.filter((t) => (!levels || levels.includes(t.level)) && (!ids || ids.includes(t.id))).slice(0, limit)) {
+      const job = dbJob(t);
+      jobs.push({ suite: "db", taskType: t.kind, taskId: t.id, level: t.level, run: (a) => a.runText(job), check: (sql) => dbCheckResult(gradeDb(t, sql)) });
+    }
+    if (jobs.length === 0) throw new Error(`No database tasks match (--tasks takes all or task ids like db01-contacts)`);
+    return jobs;
+  }
+  if (args.suite !== "site") throw new Error(`--suite must be site or db (got "${args.suite}")`);
   if (args.tasks === "all" || args.tasks === "generate") {
     for (const b of BRIEFS.slice(0, limit)) {
-      jobs.push({ taskType: "generate", taskId: b.id, level: null, run: (a) => a.generateSite(b), check: (h) => checkGenerated(b, h) });
+      jobs.push({ suite: "site", taskType: "generate", taskId: b.id, level: null, run: (a) => a.generateSite(b), check: (h) => checkGenerated(b, h) });
     }
   }
   if (args.tasks === "all" || args.tasks === "change") {
     const bases = new Map<string, string>();
-    const levels = args.level ? args.level.split(",") : null;
     for (const c of CHANGES.filter((c) => !levels || levels.includes(c.level)).slice(0, limit)) {
       if (!bases.has(c.baseSite)) {
         bases.set(c.baseSite, await readFile(new URL(`../../fixtures/${c.baseSite}`, import.meta.url), "utf8"));
       }
       const base = bases.get(c.baseSite)!;
-      jobs.push({ taskType: "change", taskId: c.id, level: c.level, run: (a) => a.applyChange(base, c.request), check: (h) => checkChange(c, base, h) });
+      jobs.push({ suite: "site", taskType: "change", taskId: c.id, level: c.level, run: (a) => a.applyChange(base, c.request), check: (h) => checkChange(c, base, h) });
     }
   }
   if (jobs.length === 0) throw new Error(`--tasks must be generate, change or all (got "${args.tasks}")`);
@@ -78,13 +94,13 @@ const fmtS = (ms: number | null) => (ms === null ? "  -  " : `${(ms / 1000).toFi
 
 async function runOne(agent: SiteAgent, job: Job, batchId: string): Promise<RunRecord> {
   const runId = randomUUID();
-  const common = { runId, batchId, agentId: agent.id, provider: agent.provider, taskType: job.taskType, taskId: job.taskId, level: job.level };
+  const common = { runId, batchId, agentId: agent.id, provider: agent.provider, suite: job.suite, taskType: job.taskType, taskId: job.taskId, level: job.level };
   const start = performance.now();
   try {
     const out = await job.run(agent);
     const totalMs = performance.now() - start;
     const s = sumCalls(out.calls);
-    const check = job.check(out.html);
+    const check = job.check(out.output);
     return {
       ...common, ts: new Date().toISOString(), model: s.model ?? "?", ok: true, error: null,
       errorStatus: null, stopReasons: s.stopReasons,
@@ -92,7 +108,7 @@ async function runOne(agent: SiteAgent, job: Job, batchId: string): Promise<RunR
       outputTokens: s.outputTokens, cachedInputTokens: s.cachedInputTokens, costUsd: s.costUsd,
       checksPass: check.pass, checks: check.details, diffFraction: check.diffFraction ?? null,
       madeUp: check.madeUp, escalated: out.escalated ?? null,
-      outputPath: await saveOutput(runId, out.html),
+      outputPath: await saveOutput(runId, out.output, job.suite),
     };
   } catch (err) {
     // A failed call may still have been billed; its usage is unknown here, so cost is logged as 0.
@@ -142,7 +158,7 @@ async function main() {
 
   console.log("\nSummary (cost per good result is the headline; tokens are not comparable across providers):");
   console.table(summarize(records));
-  console.log("Runs logged to runs/runs.jsonl, pages saved in runs/outputs/.");
+  console.log("Runs logged to runs/runs.jsonl, answers saved in runs/outputs/.");
   await buildDashboard();
 }
 

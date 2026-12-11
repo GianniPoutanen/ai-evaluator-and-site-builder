@@ -1,5 +1,7 @@
 import type { Brief, ChangeTask } from "../core/types.ts";
 import { briefFacts, findMadeUpDetailed, lower, structure, visibleText } from "./checks.ts";
+import { gradeDb, type DbOutcome } from "./db/grader.ts";
+import type { DbTask } from "./db/types.ts";
 import type { RunRecord } from "./runlog.ts";
 
 /**
@@ -36,9 +38,36 @@ export interface Failure {
 
 export const KINDS: Record<FailureGroup, string[]> = {
   provider: ["Rate limited", "Blocked", "Provider error", "Setup / key"],
-  broken: ["Empty or not HTML", "Cut off", "Refused", "Unusable plan"],
-  quality: ["Missing business info", "Change not applied", "Old text left in", "Made-up facts"],
+  broken: ["Empty or not HTML", "Invalid SQL", "Cut off", "Refused", "Unusable plan"],
+  quality: [
+    "Missing business info", "Change not applied", "Old text left in", "Made-up facts",
+    "Missing operation", "Wrong result", "Allowed bad data", "Data lost in migration", "Weak design",
+  ],
 };
+
+const DB_KIND: Record<DbOutcome["kind"], string> = {
+  setup: "Invalid SQL",
+  operation: "Missing operation",
+  design: "Weak design",
+  result: "Wrong result",
+  rejects: "Allowed bad data",
+  keeps: "Data lost in migration",
+};
+
+/** Database answers: every failed grader outcome becomes a reason, with what was expected and what happened. */
+function explainDb(r: RunRecord, sql: string, task: DbTask, stopReasons: FailureReason[]): Failure | null {
+  const g = gradeDb(task, sql);
+  const failed = g.outcomes.filter((o) => !o.pass);
+  if (!failed.length && !stopReasons.length) return null;
+  const reasons: FailureReason[] = [...stopReasons];
+  for (const o of failed) {
+    // A check that could not run because an operation is missing says nothing about refusing bad data.
+    const kind = o.blocked ? "Missing operation" : DB_KIND[o.kind];
+    reasons.push({ kind, text: o.blocked ? `${o.name} (could not be tested).` : o.name + ".", expected: o.expected, found: o.found });
+  }
+  const broken = reasons.some((x) => x.kind === "Invalid SQL" || x.kind === "Cut off" || x.kind === "Refused");
+  return { group: broken ? "broken" : "quality", kinds: [...new Set(reasons.map((x) => x.kind))], reasons };
+}
 
 const STOP_CUT = new Set(["max_tokens", "length", "MAX_TOKENS"]);
 const STOP_REFUSED = new Set(["refusal", "content_filter", "SAFETY", "RECITATION", "PROHIBITED_CONTENT"]);
@@ -181,7 +210,7 @@ function highlight(html: string, matches: string[]): string {
 export function explainFailure(
   r: RunRecord,
   html: string | null,
-  task: { brief?: Brief; change?: ChangeTask; base?: string },
+  task: { brief?: Brief; change?: ChangeTask; base?: string; db?: DbTask },
 ): Failure | null {
   if (!r.ok) {
     const e = classifyError(r);
@@ -190,7 +219,6 @@ export function explainFailure(
   if (html === null) return null;
   const reasons: FailureReason[] = [];
   const stops = r.stopReasons ?? [];
-  const text = visibleText(html);
 
   // Broken output: the answer is not a usable page.
   if (stops.some((s) => STOP_REFUSED.has(s))) {
@@ -199,6 +227,8 @@ export function explainFailure(
   if (stops.some((s) => STOP_CUT.has(s))) {
     reasons.push({ kind: "Cut off", text: `The answer hit the output length limit and was cut off (${r.outputTokens.toLocaleString("en-US")} tokens).` });
   }
+  if (task.db) return explainDb(r, html, task.db, reasons);
+  const text = visibleText(html);
   const st = structure(html);
   if (html.trim().length < 200 || !st.doctype || !st.closesHtml) {
     const stopNote = stops.length ? `stop reason: ${stops.join(", ")}` : "stop reason was not recorded for this run";

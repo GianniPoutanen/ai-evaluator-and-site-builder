@@ -3,6 +3,10 @@ import { join } from "node:path";
 import type { CallMetrics } from "../core/types.ts";
 
 export const RUNS_DIR = "runs";
+
+export type Suite = "site" | "db";
+/** File extension of saved answers, per suite. */
+export const OUTPUT_EXT: Record<Suite, string> = { site: "html", db: "sql" };
 const LOG = join(RUNS_DIR, "runs.jsonl");
 
 /** One row per agent × task attempt. Same columns as schema.sql, so it can go to D1 unchanged. */
@@ -13,9 +17,11 @@ export interface RunRecord {
   agentId: string;
   provider: string;
   model: string;
-  taskType: "generate" | "change";
+  /** Which test suite: "site" (websites) or "db" (database design). Older records have none: read as "site". */
+  suite: Suite;
+  taskType: "generate" | "change" | "schema" | "migration";
   taskId: string;
-  /** Change tasks: easy, medium or hard. null for new sites. */
+  /** Change and database tasks: easy, medium or hard. null for new sites. */
   level: string | null;
   ok: boolean;
   error: string | null;
@@ -59,11 +65,11 @@ export function sumCalls(calls: CallMetrics[]) {
   };
 }
 
-export async function saveOutput(runId: string, html: string): Promise<string> {
+export async function saveOutput(runId: string, output: string, suite: Suite = "site"): Promise<string> {
   const dir = join(RUNS_DIR, "outputs");
   await mkdir(dir, { recursive: true });
-  const path = join(dir, `${runId}.html`);
-  await writeFile(path, html, "utf8");
+  const path = join(dir, `${runId}.${OUTPUT_EXT[suite]}`);
+  await writeFile(path, output, "utf8");
   return path;
 }
 
