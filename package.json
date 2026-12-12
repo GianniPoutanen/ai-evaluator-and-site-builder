@@ -2,6 +2,7 @@
   "name": "ai-evaluator-and-site-builder",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Website-building agents behind one interface, with a harness that measures speed, tokens, cost and output quality.",
   "engines": {

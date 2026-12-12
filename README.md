@@ -170,3 +170,7 @@ Each run is one line in `runs/runs.jsonl`, and each answer is a file in `runs/ou
 - Test suites for vague requests and for understanding a codebase
 - Small edits as find-and-replace instead of rewriting the whole page
 - Logging live traffic to the same D1 table
+
+## Licence
+
+[MIT](LICENSE)
