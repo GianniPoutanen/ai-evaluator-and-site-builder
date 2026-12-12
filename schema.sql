@@ -7,9 +7,10 @@ CREATE TABLE IF NOT EXISTS runs (
   agent_id            TEXT NOT NULL,
   provider            TEXT NOT NULL,
   model               TEXT NOT NULL,
-  task_type           TEXT NOT NULL CHECK (task_type IN ('generate', 'change')),
+  suite               TEXT NOT NULL DEFAULT 'site' CHECK (suite IN ('site', 'db')),
+  task_type           TEXT NOT NULL CHECK (task_type IN ('generate', 'change', 'schema', 'migration')),
   task_id             TEXT NOT NULL,
-  level               TEXT,             -- change tasks: easy | medium | hard
+  level               TEXT,             -- easy | medium | hard (null for new sites)
   ok                  INTEGER NOT NULL,
   error               TEXT,
   error_status        INTEGER,          -- HTTP status of the error (429 rate limit, 401 bad key...)
@@ -27,7 +28,7 @@ CREATE TABLE IF NOT EXISTS runs (
   diff_fraction       REAL,
   made_up_json        TEXT,             -- invented facts found on the page (JSON array)
   escalated           INTEGER,          -- cascade agents: 1 when the strong model was used
-  output_path         TEXT              -- e.g. an R2 key for the generated HTML
+  output_path         TEXT              -- e.g. an R2 key for the generated HTML or SQL
 );
 CREATE INDEX IF NOT EXISTS runs_agent_task ON runs (agent_id, task_type, ts);
 CREATE INDEX IF NOT EXISTS runs_batch ON runs (batch_id);
